@@ -27,6 +27,7 @@ import { resolveModelPolicy } from './inference/modelPolicy';
 import {
   buildCompletionParams,
   applyConversationTrim,
+  computeSystemPromptNKeep,
   stripThinkBlocks,
   trimDegenerateRepetition,
   finalizeVisibleAndThought,
@@ -329,8 +330,14 @@ async function _runStream(
       return stoppedResult;
     }
 
-    const err = error instanceof Error ? error : new Error(String(error));
-    await logError('AIChat', `Stream error: ${err.message}`, err, { modelName });
+    const formatted = formatLoadError(error);
+    const err =
+      error instanceof Error &&
+      error.message.trim() &&
+      !/^unknown error$/i.test(error.message.trim())
+        ? error
+        : new Error(formatted);
+    await logError('AIChat', `Stream error: ${formatted}`, err, { modelName });
     callbacks.onError?.(err);
     throw err;
   }
@@ -426,6 +433,11 @@ export async function nativeCompletion(
     (sum, m) => sum + (typeof m.content === 'string' ? m.content.length : 0),
     0,
   );
+  const systemMsgContent = llamaMessages.find((m) => m.role === 'system')?.content;
+  const nKeep = computeSystemPromptNKeep(
+    typeof systemMsgContent === 'string' ? systemMsgContent : '',
+    effectiveNCtx,
+  );
 
   if (__DEV__) {
     console.log('[nativeCompletion] start', {
@@ -434,6 +446,7 @@ export async function nativeCompletion(
       effectiveNCtx,
       loadedNCtx,
       settingsNCtx: settings.n_ctx,
+      n_keep: nKeep,
       promptChars,
       temperature,
       top_p: topP,
@@ -459,6 +472,7 @@ export async function nativeCompletion(
       effectiveNCtx,
       loadedNCtx,
       settingsNCtx: settings.n_ctx,
+      n_keep: nKeep,
       promptChars,
       temperature,
       top_p: topP,
@@ -522,6 +536,7 @@ export async function nativeCompletion(
       {
         messages: llamaMessages,
         n_predict: nPredict,
+        ...(nKeep > 0 ? { n_keep: nKeep } : {}),
         temperature,
         top_p: topP,
         top_k: topK,

@@ -22,13 +22,23 @@ import {
 
 describe('slashCommands', () => {
   describe('filterSlashCommands', () => {
-    it('returns empty array when input does not start with /', () => {
+    it('returns empty array when input does not contain a slash command', () => {
       expect(filterSlashCommands('hello')).toEqual([]);
       expect(filterSlashCommands('')).toEqual([]);
     });
 
-    it('returns empty array if input contains space after command', () => {
+    it('returns all commands when input has slash with leading or trailing spaces', () => {
+      expect(filterSlashCommands('/')).toHaveLength(SLASH_COMMANDS.length);
+      expect(filterSlashCommands(' /')).toHaveLength(SLASH_COMMANDS.length);
+      expect(filterSlashCommands('/ ')).toHaveLength(SLASH_COMMANDS.length);
+      expect(filterSlashCommands('  /  ')).toHaveLength(SLASH_COMMANDS.length);
+      expect(filterSlashCommands('hello /')).toHaveLength(SLASH_COMMANDS.length);
+      expect(filterSlashCommands('line1\n/')).toHaveLength(SLASH_COMMANDS.length);
+    });
+
+    it('returns empty array if input contains space after command name', () => {
       expect(filterSlashCommands('/demo ')).toEqual([]);
+      expect(filterSlashCommands('/demo stream')).toEqual([]);
     });
 
     it('returns all commands when input is exactly /', () => {

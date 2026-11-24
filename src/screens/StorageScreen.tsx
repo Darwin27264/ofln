@@ -672,66 +672,72 @@ export default function StorageScreen({
           colors={theme.colors}
         />
         <SectionCard style={{ marginBottom: 16 }}>
-          <View style={{ padding: SETTINGS_BLOCK.padding }}>
-            <View style={{ flexDirection: 'row', alignItems: 'baseline' }}>
+          <View
+            style={{
+              padding: SETTINGS_BLOCK.padding,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}
+          >
+            <View style={{ flex: 1, paddingRight: 12, minWidth: 0 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'baseline' }}>
+                <Text
+                  style={{
+                    fontFamily: 'Poppins',
+                    fontSize: 40,
+                    lineHeight: 46,
+                    fontWeight: '600',
+                    color: theme.colors.text,
+                    letterSpacing: -1,
+                    includeFontPadding: false,
+                  }}
+                >
+                  {chatCountLoading
+                    ? '…'
+                    : chatCount === 0
+                      ? 'None'
+                      : `${chatCount}`}
+                </Text>
+                <Text
+                  style={{
+                    fontFamily: 'Poppins',
+                    fontSize: 15,
+                    lineHeight: 20,
+                    color: theme.colors.textSecondary,
+                    marginLeft: 8,
+                    flexShrink: 1,
+                    includeFontPadding: false,
+                  }}
+                >
+                  {chatCountLoading
+                    ? 'Loading…'
+                    : chatCount === 0
+                      ? 'No saved conversations'
+                      : `conversation${chatCount === 1 ? '' : 's'}`}
+                </Text>
+              </View>
               <Text
                 style={{
                   fontFamily: 'Poppins',
-                  fontSize: 40,
-                  lineHeight: 46,
-                  fontWeight: '600',
-                  color: theme.colors.text,
-                  letterSpacing: -1,
-                  includeFontPadding: false,
+                  fontSize: 13,
+                  color: theme.colors.textTertiary,
+                  lineHeight: 18,
+                  marginTop: 10,
                 }}
               >
-                {chatCountLoading
-                  ? '…'
-                  : chatCount === 0
-                    ? 'None'
-                    : `${chatCount}`}
-              </Text>
-              <Text
-                style={{
-                  fontFamily: 'Poppins',
-                  fontSize: 15,
-                  lineHeight: 20,
-                  color: theme.colors.textSecondary,
-                  marginLeft: 8,
-                  flexShrink: 1,
-                  includeFontPadding: false,
-                }}
-              >
-                {chatCountLoading
-                  ? 'Loading…'
-                  : chatCount === 0
-                    ? 'No saved conversations'
-                    : `conversation${chatCount === 1 ? '' : 's'}`}
+                Export a backup below before clearing.
               </Text>
             </View>
-            <Text
-              style={{
-                fontFamily: 'Poppins',
-                fontSize: 13,
-                color: theme.colors.textTertiary,
-                lineHeight: 18,
-                marginTop: 10,
-              }}
-            >
-              Export a backup below before clearing.
-            </Text>
             <TouchableOpacity
               onPress={openClearHistorySheet}
               disabled={!canClearChats || backupLocked}
               accessibilityLabel="Clear all chat history"
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               style={{
-                marginTop: 16,
-                alignSelf: 'flex-end',
-                flexDirection: 'row',
-                alignItems: 'center',
-                paddingVertical: 10,
-                paddingHorizontal: 14,
-                borderRadius: 12,
+                paddingVertical: 8,
+                paddingHorizontal: 12,
+                borderRadius: 10,
                 backgroundColor: theme.colors.error + '14',
                 opacity: canClearChats && !backupLocked ? 1 : 0.45,
               }}
@@ -739,24 +745,7 @@ export default function StorageScreen({
               {clearingChats ? (
                 <ActivityIndicator size="small" color={theme.colors.error} />
               ) : (
-                <>
-                  <Ionicons
-                    name="trash-outline"
-                    size={18}
-                    color={theme.colors.error}
-                    style={{ marginRight: 8 }}
-                  />
-                  <Text
-                    style={{
-                      fontFamily: 'Poppins',
-                      fontSize: 14,
-                      fontWeight: '600',
-                      color: theme.colors.error,
-                    }}
-                  >
-                    Clear all
-                  </Text>
-                </>
+                <Ionicons name="trash-outline" size={18} color={theme.colors.error} />
               )}
             </TouchableOpacity>
           </View>

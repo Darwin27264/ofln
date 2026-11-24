@@ -25,6 +25,7 @@ import {
   getErrorLogPath,
   clearErrorLog,
   getSanitizedDiagnosticsString,
+  logError,
 } from "../utils/errorLogger";
 import { FloatingBackButton } from "../components/FloatingBackButton";
 import { useCollapsibleTitle } from "../hooks/useCollapsibleTitle";
@@ -45,7 +46,10 @@ import {
   THERMAL_YIELD_THRESHOLD,
   type ThermalLevel,
 } from "../services/thermalService";
-import { getInferencePerfParams } from "../services/inferencePerfParams";
+import {
+  getInferencePerfParams,
+  formatLoadError,
+} from "../services/inferencePerfParams";
 import {
   formatRamGb,
   getTotalMemoryBytes,
@@ -534,10 +538,15 @@ export default function DiagnosticsScreen({ onBack, modelPath, onGoToModels }: P
     try {
       const config = await getAccelerationConfig();
       appendTestLog(config.summary);
+      if (config.hexagonSkippedReason) {
+        appendTestLog(`Guard: ${config.hexagonSkippedReason}`);
+      }
       const raw = await getBackendDevicesInfo();
       raw.forEach((d, i) => appendTestLog(`  [${i}] ${d.deviceName} (${d.backend})`));
     } catch (e) {
-      appendTestLog("Error: " + (e instanceof Error ? e.message : String(e)));
+      const msg = formatLoadError(e);
+      appendTestLog("Error: " + msg);
+      await logError("Diagnostics", `Acceleration check failed: ${msg}`, e);
     }
   };
 
@@ -598,10 +607,9 @@ export default function DiagnosticsScreen({ onBack, modelPath, onGoToModels }: P
         );
         appendTestLog("getFormattedChat probe OK.");
       } catch (probeErr) {
-        appendTestLog(
-          "getFormattedChat probe FAILED: " +
-            (probeErr instanceof Error ? probeErr.message : String(probeErr)),
-        );
+        const probeMsg = formatLoadError(probeErr);
+        appendTestLog("getFormattedChat probe FAILED: " + probeMsg);
+        await logError("Diagnostics", `getFormattedChat probe failed: ${probeMsg}`, probeErr, { modelPath });
       }
 
       const stopWords = ["</s>", "<|end|>", "<|im_end|>", "user:", "assistant:"];
@@ -668,7 +676,9 @@ export default function DiagnosticsScreen({ onBack, modelPath, onGoToModels }: P
       await ctx.release();
       appendTestLog("Reload completion done. Smoke test passed.");
     } catch (e) {
-      appendTestLog("Error: " + (e instanceof Error ? e.message : String(e)));
+      const msg = formatLoadError(e);
+      appendTestLog("Error: " + msg);
+      await logError("Diagnostics", `Smoke test failed: ${msg}`, e, { modelPath });
     } finally {
       setRunning(false);
       setTestLogLines((prev) => [...prev, "--- Smoke test finished ---"]);

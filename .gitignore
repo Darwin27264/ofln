@@ -51,6 +51,8 @@ gradle.properties
 *.aab
 *.tsbuildinfo
 tsconfig.tsbuildinfo
+/showcase/
+/releaseAPK/
 
 # node.js
 #

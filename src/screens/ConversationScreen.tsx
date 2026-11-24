@@ -1359,6 +1359,9 @@ const ConversationScreen = React.memo(function ConversationScreen({
   }, [menuOpacity, menuScale]);
 
   const handleNewChatPress = useCallback(() => {
+    if (demoTimerRef.current) clearTimeout(demoTimerRef.current);
+    if (demoIntervalRef.current) clearInterval(demoIntervalRef.current);
+    setDemoState(null);
     // Clear App identity/seed first so the next render never pairs a stale
     // currentChatId with the emptied hook transcript (that reloads old chat).
     setContextBannerDismissed(false);
@@ -1873,13 +1876,18 @@ const ConversationScreen = React.memo(function ConversationScreen({
       setPendingAttachment(null);
       void stopListening();
 
+      if (demoTimerRef.current) clearTimeout(demoTimerRef.current);
+      if (demoIntervalRef.current) clearInterval(demoIntervalRef.current);
+
       if (command.name === 'clear') {
+        setDemoState(null);
         handleNewChatPress();
         showToast('Started a fresh conversation');
         return true;
       }
 
       if (command.name === 'compact') {
+        setDemoState(null);
         void handleSummarizeContext();
         return true;
       }
@@ -1891,6 +1899,12 @@ const ConversationScreen = React.memo(function ConversationScreen({
           runThinkingDemo();
         }
         return true;
+      }
+
+      // If demo was running previously, merge its messages into aiChat and reset demoState
+      if (demoState) {
+        aiChat.setMessages(demoState.messages);
+        setDemoState(null);
       }
 
       if (command.name === 'export') {
@@ -1970,6 +1984,7 @@ const ConversationScreen = React.memo(function ConversationScreen({
     },
     [
       conversation,
+      demoState,
       selectedGGUF,
       selectedAccelLabel,
       selectedAccelDetail,
@@ -1987,13 +2002,23 @@ const ConversationScreen = React.memo(function ConversationScreen({
 
   const handleSelectSlashCommand = useCallback(
     (cmd: SlashCommand) => {
+      // Check if userInput has an inline slash query like "some text /s" or just "/s"
+      const trailingQueryMatch = userInput.match(/(?:^|\s)\/([a-zA-Z0-9_-]*)\s*$/);
+      if (trailingQueryMatch && userInput.trim() !== trailingQueryMatch[0].trim()) {
+        const lastSlash = userInput.lastIndexOf('/');
+        const prefix = userInput.slice(0, lastSlash);
+        const replacement = cmd.hasArgs ? `${prefix}${cmd.label} ` : `${prefix}${cmd.label}`;
+        setUserInput(replacement);
+        return;
+      }
+
       if (cmd.hasArgs) {
         setUserInput(`${cmd.label} `);
       } else {
         void handleExecuteSlashCommand(cmd.label);
       }
     },
-    [handleExecuteSlashCommand],
+    [userInput, handleExecuteSlashCommand],
   );
 
   /**
@@ -2010,6 +2035,13 @@ const ConversationScreen = React.memo(function ConversationScreen({
   const handleSendMessage = useCallback(async () => {
     if (sendPrepareRef.current || isOcrRunning || isGenerating || isLoading) {
       return;
+    }
+
+    if (demoTimerRef.current) clearTimeout(demoTimerRef.current);
+    if (demoIntervalRef.current) clearInterval(demoIntervalRef.current);
+    if (demoState) {
+      aiChat.setMessages(demoState.messages);
+      setDemoState(null);
     }
 
     const displayContent = userInput.trim();

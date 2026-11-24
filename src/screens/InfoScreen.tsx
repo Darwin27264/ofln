@@ -8,15 +8,23 @@ import {
   NativeSyntheticEvent,
   NativeScrollEvent,
   useWindowDimensions,
+  Linking,
+  ActivityIndicator,
 } from "react-native";
 import Ionicons from "react-native-vector-icons/Ionicons";
 import { createStyles } from "../styles/styles";
 import { useTheme } from "../context/ThemeContext";
+import { showAlert } from "../components/CustomAlert";
 import { FloatingBackButton } from "../components/FloatingBackButton";
 import { useCollapsibleTitle } from "../hooks/useCollapsibleTitle";
 import { CollapsibleTitle } from "../components/CollapsibleTitle";
 import { FrostedPanel, SETTINGS_BLOCK } from "../components/FrostedGlass";
 import { useFloatingBackBottom, useScrollPadForFloatingBack } from "../utils/layoutInsets";
+import {
+  GITHUB_REPO_URL,
+  checkForAppUpdate,
+  type AppUpdateInfo,
+} from "../services/appUpdateService";
 
 const packageJson = require("../../package.json");
 
@@ -31,7 +39,7 @@ function libraryVersionsFromDeps(): Array<{ name: string; version: string }> {
   };
 
   // Static requires only — Metro cannot resolve `require(\`${name}/package.json\`)`.
-  let llamaRn = pin("llama.rn", "0.13.0-rc.3");
+  let llamaRn = pin("llama.rn", "0.13.0-rc.12");
   let rnAiLlama = pin("@react-native-ai/llama", "0.12.0");
   let aiSdk = pin("ai", "6.0.225");
   let mlKitOcr = pin("@react-native-ml-kit/text-recognition", "2.0.0");
@@ -84,6 +92,8 @@ interface Props {
   onBack: () => void;
   /** Re-open the first-run onboarding steps (review mode). */
   onReviewOnboarding: () => void;
+  /** Triggered when tapping the version pill finds an installable release. */
+  onUpdateFound?: (updateInfo: AppUpdateInfo) => void;
 }
 
 type GuideSection = {
@@ -291,7 +301,7 @@ function GuideCarousel({
   );
 }
 
-export default function InfoScreen({ onBack, onReviewOnboarding }: Props) {
+export default function InfoScreen({ onBack, onReviewOnboarding, onUpdateFound }: Props) {
   const { theme, isTransitioning } = useTheme();
   const styles = createStyles(theme.colors);
   const { anim: titleAnim, handleScroll } = useCollapsibleTitle();
@@ -299,9 +309,52 @@ export default function InfoScreen({ onBack, onReviewOnboarding }: Props) {
   const scrollPadBottom = useScrollPadForFloatingBack();
 
   const appName = packageJson.name || "ofln";
-  const appVersion = packageJson.version || "1.1";
+  const appVersion = packageJson.version || "1.2";
 
   const libraryVersions = libraryVersionsFromDeps();
+
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+
+  const handleCheckUpdate = useCallback(async () => {
+    if (checkingUpdate) return;
+    setCheckingUpdate(true);
+    try {
+      const res = await checkForAppUpdate();
+      if (res.hasUpdate) {
+        if (res.apkAsset && onUpdateFound) {
+          onUpdateFound(res);
+        } else {
+          showAlert(
+            "Update available",
+            `ofln v${res.latestVersion} is available on GitHub.`,
+            [
+              { text: "Close", style: "cancel" },
+              {
+                text: "View release",
+                onPress: () => {
+                  Linking.openURL(res.releaseUrl || GITHUB_REPO_URL).catch(() => {});
+                },
+              },
+            ],
+          );
+        }
+      } else {
+        showAlert(
+          "You’re up to date",
+          `ofln v${appVersion} is the latest version.`,
+          [{ text: "OK" }],
+        );
+      }
+    } catch (err: any) {
+      showAlert(
+        "Couldn’t check for updates",
+        err?.message || "Failed to reach GitHub releases. Check your connection and try again.",
+        [{ text: "OK" }],
+      );
+    } finally {
+      setCheckingUpdate(false);
+    }
+  }, [checkingUpdate, onUpdateFound, appVersion]);
 
   return (
     <View
@@ -339,17 +392,49 @@ export default function InfoScreen({ onBack, onReviewOnboarding }: Props) {
           >
             {appName}
           </Text>
-          <Text
+          <TouchableOpacity
+            onPress={handleCheckUpdate}
+            disabled={checkingUpdate}
+            activeOpacity={0.75}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            accessibilityRole="button"
+            accessibilityLabel={`Version ${appVersion}. Check for updates`}
+            accessibilityHint="Checks GitHub releases for a newer version of ofln"
             style={{
-              fontSize: 18,
-              color: theme.colors.text,
-              fontFamily: "Poppins",
-              fontWeight: "500",
               marginLeft: 16,
+              flexDirection: "row",
+              alignItems: "center",
+              paddingHorizontal: 12,
+              paddingVertical: 3,
+              borderRadius: 999,
+              backgroundColor:
+                theme.mode === "dark"
+                  ? "rgba(255, 255, 255, 0.10)"
+                  : "rgba(0, 0, 0, 0.07)",
+              borderWidth: 1,
+              borderColor: theme.colors.border,
+              opacity: checkingUpdate ? 0.7 : 1,
             }}
           >
-            v{appVersion}
-          </Text>
+            <Text
+              style={{
+                fontSize: 15,
+                color: theme.colors.text,
+                fontFamily: "Poppins",
+                fontWeight: "500",
+                includeFontPadding: false,
+              }}
+            >
+              v{appVersion}
+            </Text>
+            {checkingUpdate && (
+              <ActivityIndicator
+                size="small"
+                color={theme.colors.textSecondary}
+                style={{ marginLeft: 6, transform: [{ scale: 0.75 }] }}
+              />
+            )}
+          </TouchableOpacity>
         </View>
 
         <Text
@@ -369,7 +454,7 @@ export default function InfoScreen({ onBack, onReviewOnboarding }: Props) {
           accessibilityLabel="Review onboarding"
           accessibilityHint="Opens the first-run guide again"
           activeOpacity={0.85}
-          style={{ marginBottom: 28 }}
+          style={{ marginBottom: 20 }}
         >
           <FrostedPanel
             style={{
@@ -522,6 +607,78 @@ export default function InfoScreen({ onBack, onReviewOnboarding }: Props) {
             </View>
           ))}
         </FrostedPanel>
+
+        {/* GitHub Repository */}
+        <Text
+          style={{
+            fontSize: 20,
+            fontWeight: "600",
+            color: theme.colors.text,
+            fontFamily: "Poppins",
+            marginBottom: 12,
+          }}
+        >
+          GitHub
+        </Text>
+        <TouchableOpacity
+          onPress={() => Linking.openURL(GITHUB_REPO_URL).catch(() => {})}
+          activeOpacity={0.85}
+          accessibilityRole="link"
+          accessibilityLabel="OFLN Repository on GitHub"
+          accessibilityHint="Opens ofln repository on GitHub"
+          style={{ marginBottom: 24 }}
+        >
+          <FrostedPanel
+            style={{
+              padding: SETTINGS_BLOCK.padding,
+              flexDirection: "row",
+              alignItems: "center",
+            }}
+          >
+            <View
+              style={{
+                width: 44,
+                height: 44,
+                borderRadius: 22,
+                backgroundColor: theme.colors.cardBackground,
+                borderWidth: 1,
+                borderColor: theme.colors.border,
+                alignItems: "center",
+                justifyContent: "center",
+                marginRight: 12,
+              }}
+            >
+              <Ionicons name="logo-github" size={24} color={theme.colors.text} />
+            </View>
+            <View style={{ flex: 1, paddingRight: 10 }}>
+              <Text
+                style={{
+                  fontSize: 16,
+                  fontWeight: "600",
+                  fontFamily: "Poppins",
+                  color: theme.colors.text,
+                }}
+              >
+                OFLN Repository
+              </Text>
+              <Text
+                style={{
+                  fontSize: 13,
+                  fontFamily: "Poppins",
+                  color: theme.colors.textSecondary,
+                  lineHeight: 18,
+                }}
+              >
+                Source code, releases & community issues
+              </Text>
+            </View>
+            <Ionicons
+              name="open-outline"
+              size={18}
+              color={theme.colors.textTertiary}
+            />
+          </FrostedPanel>
+        </TouchableOpacity>
       </ScrollView>
 
       <View style={{ position: "absolute", bottom: backBottom, left: 15, backgroundColor: "transparent" }}>

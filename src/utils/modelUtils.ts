@@ -135,6 +135,16 @@ export function getQuantRecommendLabel(quantization: string): 'Accel' | 'Mobile'
 }
 
 /**
+ * True for ultra-low 1-2 bit quants (e.g. Q2_K, IQ2_*, IQ1_*) that suffer high
+ * perplexity and poor energy/compute efficiency on mobile compared to Q4_0 / Q4_K_M.
+ */
+export function isLowBitInefficientQuant(quantOrFileName: string | null | undefined): boolean {
+  if (!quantOrFileName) return false;
+  const upper = quantOrFileName.toUpperCase();
+  return /(?:^|[-_.\s/])(?:I?Q[12]_[A-Z0-9_]+|Q2_K)(?:$|[-_.\s.])/.test(upper);
+}
+
+/**
  * Clear all caches (useful for testing or memory management)
  */
 export function clearModelCaches(): void {

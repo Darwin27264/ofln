@@ -157,8 +157,8 @@ android {
             // This is especially important for llama.rn and Samsung device compatibility
             minifyEnabled false
             shrinkResources false
-            // Keep proguard rules file for future use, but not applied
-            // proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            // Keep proguard rules wired for both foss and play release flavors
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
 }

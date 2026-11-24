@@ -28,6 +28,8 @@ type Props = {
   fontSize?: number;
   lineHeight?: number;
   fontFamily?: string;
+  /** Enable native text selection on rendered markdown blocks (default true). */
+  selectable?: boolean;
 };
 
 const MONO = Platform.select({ ios: 'Courier', android: 'monospace', default: 'monospace' });
@@ -166,6 +168,7 @@ export const MessageMarkdown = React.memo(function MessageMarkdown({
   fontSize = 16,
   lineHeight = 24,
   fontFamily = 'Poppins',
+  selectable = true,
 }: Props) {
   const { theme, isDark } = useTheme();
   const palette = useMemo(
@@ -342,8 +345,18 @@ export const MessageMarkdown = React.memo(function MessageMarkdown({
       hardbreak: (node: any, _children: any, _parent: any, styles: any) => (
         <Text key={node.key} style={styles.hardbreak} />
       ),
+      textgroup: (node: any, children: any, _parent: any, styles: any) => (
+        <Text
+          key={node.key}
+          style={styles.textgroup}
+          selectable={selectable}
+          selectionColor={theme.colors.accent + '44'}
+        >
+          {children}
+        </Text>
+      ),
     }),
-    [palette],
+    [palette, selectable, theme.colors.accent],
   );
 
   if (!content) {

@@ -48,6 +48,13 @@ import {
 import { CustomAlertProvider, showAlert } from "./src/components/CustomAlert";
 import { PageFadeIn } from "./src/components/PageFadeIn";
 import { EdgeGlow } from "./src/components/EdgeGlow";
+import { UpdatePromptModal } from "./src/components/UpdatePromptModal";
+import {
+  checkForAppUpdate,
+  isUpdateDismissed,
+  dismissUpdate,
+  type AppUpdateInfo,
+} from "./src/services/appUpdateService";
 
 // Screens
 import ModelSelectionScreen from "./src/screens/ModelSelectionScreen";
@@ -324,6 +331,41 @@ function AppContent(): React.JSX.Element {
       cancelled = true;
     };
   }, []);
+
+  // In-app automatic update check on startup
+  const [autoUpdateInfo, setAutoUpdateInfo] = useState<AppUpdateInfo | null>(null);
+  const [showUpdateModal, setShowUpdateModal] = useState(false);
+
+  useEffect(() => {
+    if (!bootstrapped) return;
+    let timer: NodeJS.Timeout | null = null;
+
+    timer = setTimeout(async () => {
+      try {
+        const update = await checkForAppUpdate();
+        if (update.hasUpdate && update.apkAsset) {
+          const dismissed = await isUpdateDismissed(update.latestVersion);
+          if (!dismissed) {
+            setAutoUpdateInfo(update);
+            setShowUpdateModal(true);
+          }
+        }
+      } catch {
+        // Quiet failure on auto-check (e.g. offline)
+      }
+    }, 3000);
+
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
+  }, [bootstrapped]);
+
+  const handleDismissUpdateModal = useCallback(async () => {
+    setShowUpdateModal(false);
+    if (autoUpdateInfo) {
+      await dismissUpdate(autoUpdateInfo.latestVersion);
+    }
+  }, [autoUpdateInfo]);
 
   // Safe Mode: detect uncleared boot_in_progress / model_load_in_progress (prior crash).
   useEffect(() => {
@@ -1346,6 +1388,10 @@ function AppContent(): React.JSX.Element {
               setOnboardingSkipTo("info");
               setCurrentPage("onboarding");
             }}
+            onUpdateFound={(info) => {
+              setAutoUpdateInfo(info);
+              setShowUpdateModal(true);
+            }}
           />
         </PageFadeIn>
       )}
@@ -1379,6 +1425,11 @@ function AppContent(): React.JSX.Element {
           backgroundColor: frostedPanelSystemBarColor(theme.mode),
           opacity: chromeFrost,
         }}
+      />
+      <UpdatePromptModal
+        visible={showUpdateModal}
+        updateInfo={autoUpdateInfo}
+        onDismiss={handleDismissUpdateModal}
       />
     </View>
   );

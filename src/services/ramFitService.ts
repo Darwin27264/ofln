@@ -191,6 +191,9 @@ export async function getAvailableMemoryBytes(): Promise<number | null> {
 
 const MB = 1024 ** 2;
 const HEADROOM_BYTES = 500 * MB;
+/** Cap n_ctx to 2048 when free RAM is below 4 GB to avoid native allocation OOMs. */
+export const LOW_FREE_RAM_CTX_CAP_BYTES = 4 * GB;
+export const LOW_FREE_RAM_MAX_N_CTX = 2048;
 
 /** Discrete context sizes (matches modelSettingsService SETTING_RANGES.n_ctx). */
 export const N_CTX_LADDER = [512, 1024, 2048, 4096, 8192] as const;
@@ -294,10 +297,17 @@ export function pickLargestNCtxThatFits(opts: {
   headroomBytes?: number;
 }): number {
   const headroom = opts.headroomBytes ?? HEADROOM_BYTES;
-  const requested =
+  let requested =
     Number.isFinite(opts.requestedNCtx) && opts.requestedNCtx > 0
       ? opts.requestedNCtx
       : 2048;
+  if (
+    Number.isFinite(opts.availableBytes) &&
+    opts.availableBytes > 0 &&
+    opts.availableBytes < LOW_FREE_RAM_CTX_CAP_BYTES
+  ) {
+    requested = Math.min(requested, LOW_FREE_RAM_MAX_N_CTX);
+  }
   const candidates = N_CTX_LADDER.filter((n) => n <= requested).slice().reverse();
   const ladder = candidates.length > 0 ? candidates : [512];
 

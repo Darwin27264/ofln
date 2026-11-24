@@ -1,0 +1,372 @@
+diff --git a/node_modules/llama.rn/android/build.gradle b/node_modules/llama.rn/android/build.gradle
+index 974aa85..78f2e32 100644
+--- a/node_modules/llama.rn/android/build.gradle
++++ b/node_modules/llama.rn/android/build.gradle
+@@ -150,6 +150,25 @@ android {
+       "-DREACT_NATIVE_MINOR_VERSION=${REACT_NATIVE_MINOR_VERSION}"
+     ]
+ 
++    // Help FindPython3 when PATH is unavailable under Android CMake.
++    def pythonExe = System.getenv("Python3_EXECUTABLE") ?: System.getenv("PYTHON")
++    if (pythonExe == null || pythonExe.trim().isEmpty()) {
++      try {
++        def proc = ["py", "-3", "-c", "import sys; print(sys.executable)"].execute()
++        proc.waitForOrKill(10000)
++        if (proc.exitValue() == 0) {
++          pythonExe = proc.text?.trim()
++        }
++      } catch (ignored) { }
++    }
++    if (pythonExe != null && !pythonExe.trim().isEmpty()) {
++      def normalizedPy = pythonExe.trim().replace('\\', '/')
++      cmakeArgs += ["-DPython3_EXECUTABLE=${normalizedPy}"]
++      println("llama.rn: using Python3_EXECUTABLE=${normalizedPy}")
++    } else {
++      println("llama.rn: WARNING Python3 not resolved")
++    }
++
+     // Narrows the CPU-feature variants built for each ABI. Each variant is a full
+     // copy of the source tree, so CI uses this to keep build times sane.
+     def rnllamaVariants = project.findProperty("rnllamaVariants")?.toString()?.trim()
+diff --git a/node_modules/llama.rn/android/gradle.properties b/node_modules/llama.rn/android/gradle.properties
+index 8e9b4c4..17922ee 100644
+--- a/node_modules/llama.rn/android/gradle.properties
++++ b/node_modules/llama.rn/android/gradle.properties
+@@ -4,6 +4,5 @@ RNLlama_targetSdkVersion=31
+ RNLlama_compileSdkVersion=31
+ RNLlama_ndkversion=27.3.13750724
+ 
+-# Barbet arch + completion-loop refactor need to be baked into the .so —
+-# force from-source build until we ship new prebuilts.
+-rnllamaBuildFromSource=true
++# Prebuilts for v0.13.0-rc.12 include Hexagon HTP + OpenCL backends; JNI wrapper always builds from source.
++rnllamaBuildFromSource=false
+diff --git a/node_modules/llama.rn/android/src/main/CMakeLists.txt b/node_modules/llama.rn/android/src/main/CMakeLists.txt
+index f3178fd..006c2d5 100644
+--- a/node_modules/llama.rn/android/src/main/CMakeLists.txt
++++ b/node_modules/llama.rn/android/src/main/CMakeLists.txt
+@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.10)
+ 
+ project(llama.rn)
+ 
++set(CMAKE_OBJECT_PATH_MAX 210)
+ set(CMAKE_ANDROID_STL_TYPE c++_shared)
+ 
+ include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/rnllama-build-options.cmake)
+@@ -143,6 +144,9 @@ function(build_rnllama_jni jni_name rnllama_name arch cpu_flags)
+     target_link_options(${jni_name} PRIVATE -Wl,--gc-sections)
+     target_link_options(${jni_name} PRIVATE -Wl,--exclude-libs,ALL)
+     target_link_options(${jni_name} PRIVATE -flto=thin)
++    if (ANDROID_ABI STREQUAL "arm64-v8a" OR ANDROID_ABI STREQUAL "x86_64")
++        target_link_options(${jni_name} PRIVATE -Wl,-z,max-page-size=16384)
++    endif()
+ endfunction()
+ 
+ # Default target (no specific CPU features)
+diff --git a/node_modules/llama.rn/android/src/main/java/com/rnllama/RNLlama.java b/node_modules/llama.rn/android/src/main/java/com/rnllama/RNLlama.java
+index da47b6c..6094396 100644
+--- a/node_modules/llama.rn/android/src/main/java/com/rnllama/RNLlama.java
++++ b/node_modules/llama.rn/android/src/main/java/com/rnllama/RNLlama.java
+@@ -33,12 +33,19 @@ public class RNLlama {
+   private static final Pattern QUALCOMM_HINT_PATTERN =
+     Pattern.compile("(adreno|qcom|qualcomm|snapdragon)", Pattern.CASE_INSENSITIVE);
+   private static final Pattern KNOWN_HEXAGON_SOC_PATTERN =
+-    Pattern.compile("\\b(SM8450|SM8550|SM8635|SM8650|SM8750|SM8845|SM8850)\\b");
+-  private static final Pattern SNAPDRAGON_8_SERIES_SOC_PATTERN = Pattern.compile("\\bSM8\\d{3}\\b");
++    Pattern.compile("\\b(SM8550|SM8635|SM8650|SM8750|SM8845|SM8850)[A-Z0-9-]*\\b");
++  private static final Pattern SNAPDRAGON_8_SERIES_SOC_PATTERN =
++    Pattern.compile("\\bSM8\\d{3}[A-Z0-9-]*\\b");
++  private static final Pattern UNSUPPORTED_HEXAGON_SOC_PATTERN =
++    Pattern.compile("\\b(SM8450|SM8475|SM8350|SM8250|SM8150)[A-Z0-9-]*\\b");
+   private static final Pattern SNAPDRAGON_8_SERIES_NAME_PATTERN =
+     Pattern.compile("SNAPDRAGON\\s*8");
++  private static final Pattern UNSUPPORTED_HEXAGON_NAME_PATTERN =
++    Pattern.compile("SNAPDRAGON\\s*8\\+?\\s*GEN\\s*1\\b");
+   private static final Pattern HEXAGON_CODENAME_PATTERN =
+-    Pattern.compile("(taro|kalama|pineapple|sun|lanai)");
++    Pattern.compile("\\b(kalama|pineapple|sun|lanai)\\b");
++  private static final Pattern UNSUPPORTED_HEXAGON_CODENAME_PATTERN =
++    Pattern.compile("\\b(taro|lahaina|kona|msmnile)\\b");
+ 
+   private final ReactApplicationContext reactContext;
+ 
+@@ -180,10 +187,14 @@ public class RNLlama {
+     }
+ 
+     // Extract HTP libraries from assets before loading native library
+-    try {
+-      extractHtpLibrariesFromAssets(context);
+-    } catch (Exception e) {
+-      Log.w(TAG, "Failed to extract HTP libraries", e);
++    if (!isHexagonV69OrOlder()) {
++      try {
++        extractHtpLibrariesFromAssets(context);
++      } catch (Exception e) {
++        Log.w(TAG, "Failed to extract HTP libraries", e);
++      }
++    } else {
++      Log.i(TAG, "Skipping Hexagon HTP asset extraction on Snapdragon 8 Gen 1 / Hexagon v69 or older");
+     }
+ 
+     String cpuFeatures = getCpuFeatures();
+@@ -360,7 +371,29 @@ public class RNLlama {
+     return false;
+   }
+ 
++  private static boolean isHexagonV69OrOlder() {
++    String hardwareHints = lowerOrEmpty(Build.HARDWARE) + " " + lowerOrEmpty(Build.BOARD);
++    if (UNSUPPORTED_HEXAGON_CODENAME_PATTERN.matcher(hardwareHints).find()) {
++      return true;
++    }
++
++    if (Build.VERSION.SDK_INT >= 31) {
++      String socModel = upperOrEmpty(Build.SOC_MODEL);
++      if (!socModel.isEmpty() &&
++          (UNSUPPORTED_HEXAGON_SOC_PATTERN.matcher(socModel).find() ||
++           UNSUPPORTED_HEXAGON_NAME_PATTERN.matcher(socModel).find())) {
++        return true;
++      }
++    }
++
++    return false;
++  }
++
+   private static boolean isHexagonSupported() {
++    if (isHexagonV69OrOlder()) {
++      return false;
++    }
++
+     boolean hasQualcommHint = hasQualcommDeviceHint();
+ 
+     if (Build.VERSION.SDK_INT >= 31) {
+diff --git a/node_modules/llama.rn/android/src/main/rnllama/CMakeLists.txt b/node_modules/llama.rn/android/src/main/rnllama/CMakeLists.txt
+index 2b1b324..e1f700c 100644
+--- a/node_modules/llama.rn/android/src/main/rnllama/CMakeLists.txt
++++ b/node_modules/llama.rn/android/src/main/rnllama/CMakeLists.txt
+@@ -2,11 +2,16 @@ cmake_minimum_required(VERSION 3.12)
+ 
+ project(rnllama)
+ 
++set(CMAKE_OBJECT_PATH_MAX 210)
+ include(${CMAKE_CURRENT_SOURCE_DIR}/../cmake/rnllama-build-options.cmake)
+ 
+ option(HEXAGON_SDK_ROOT "Hexagon SDK root directory" OFF)
+ option(HEXAGON_TOOLS_ROOT "Hexagon SDK toolchain directory" OFF)
+ 
++# Android CMake often cannot resolve Python from PATH; allow explicit override.
++if(DEFINED ENV{Python3_EXECUTABLE} AND EXISTS "$ENV{Python3_EXECUTABLE}")
++  set(Python3_EXECUTABLE "$ENV{Python3_EXECUTABLE}" CACHE FILEPATH "Python3 interpreter" FORCE)
++endif()
+ find_package(Python3 REQUIRED)
+ set(CMAKE_CXX_STANDARD 17)
+ include(${CMAKE_CURRENT_SOURCE_DIR}/../../../../cmake/rnllama-sources.cmake)
+diff --git a/node_modules/llama.rn/cpp/jsi/RNLlamaJSI.cpp b/node_modules/llama.rn/cpp/jsi/RNLlamaJSI.cpp
+index 4699569..c4fb305 100644
+--- a/node_modules/llama.rn/cpp/jsi/RNLlamaJSI.cpp
++++ b/node_modules/llama.rn/cpp/jsi/RNLlamaJSI.cpp
+@@ -307,27 +307,78 @@ namespace rnllama_jsi {
+         for (int i = 0; i < metaCount; ++i) {
+             char key[256];
+             llama_model_meta_key_by_index(ctx->model, i, key, sizeof(key));
+-            char val[16384];
+-            llama_model_meta_val_str_by_index(ctx->model, i, val, sizeof(val));
+-            metadata[key] = val;
++            std::string keyStr(key);
++            if (
++                keyStr.find("tokenizer.ggml.tokens") != std::string::npos ||
++                keyStr.find("tokenizer.ggml.token_type") != std::string::npos ||
++                keyStr.find("tokenizer.ggml.merges") != std::string::npos ||
++                keyStr.find("tokenizer.ggml.scores") != std::string::npos
++            ) {
++                continue;
++            }
++
++            int32_t needed = llama_model_meta_val_str_by_index(ctx->model, i, nullptr, 0);
++            size_t bufSize = 4096;
++            if (needed > 0) {
++                bufSize = (size_t)needed + 1;
++            } else if (needed < 0) {
++                bufSize = (size_t)(-needed) + 1;
++            }
++            if (bufSize > 65536) {
++                continue;
++            }
++
++            std::vector<char> val(bufSize, 0);
++            llama_model_meta_val_str_by_index(ctx->model, i, val.data(), val.size());
++            try {
++                metadata[key] = std::string(val.data());
++            } catch (...) {
++                continue;
++            }
+         }
+ 
+-        // Chat template capabilities
+-        const bool llamaChat = ctx->validateModelChatTemplate(false, nullptr);
++        // Chat template capabilities — never throw out of modelDetailsJson;
++        // multimodal Jinja can make validate/get_caps throw on some Android SoCs.
++        bool llamaChat = false;
++        bool jinjaDefault = false;
++        bool toolUseSupported = false;
++        try {
++            llamaChat = ctx->validateModelChatTemplate(false, nullptr);
++        } catch (...) {
++            llamaChat = false;
++        }
+ 
+-        json jinja = json::object({{"default", ctx->validateModelChatTemplate(true, nullptr)}});
+-        if (ctx->templates && common_chat_templates_has_variant(ctx->templates.get(), "")) {
+-            auto caps = common_chat_templates_get_caps(ctx->templates.get(), "");
+-            jinja["defaultCaps"] = chatTemplateCapsJson(caps.supports_tools, caps.supports_tool_calls,
+-                                                       caps.supports_parallel_tool_calls, caps.supports_system_role);
+-        } else {
++        try {
++            jinjaDefault = ctx->validateModelChatTemplate(true, nullptr);
++        } catch (...) {
++            jinjaDefault = false;
++        }
++        json jinja = json::object({{"default", jinjaDefault}});
++        try {
++            if (ctx->templates && common_chat_templates_has_variant(ctx->templates.get(), "")) {
++                auto caps = common_chat_templates_get_caps(ctx->templates.get(), "");
++                jinja["defaultCaps"] = chatTemplateCapsJson(caps.supports_tools, caps.supports_tool_calls,
++                                                           caps.supports_parallel_tool_calls, caps.supports_system_role);
++            } else {
++                jinja["defaultCaps"] = chatTemplateCapsJson(false, false, false, false);
++            }
++        } catch (...) {
+             jinja["defaultCaps"] = chatTemplateCapsJson(false, false, false, false);
+         }
+-        jinja["toolUse"] = ctx->validateModelChatTemplate(true, "tool_use");
+-        if (ctx->templates && common_chat_templates_has_variant(ctx->templates.get(), "tool_use")) {
+-            auto caps = common_chat_templates_get_caps(ctx->templates.get(), "tool_use");
+-            jinja["toolUseCaps"] = chatTemplateCapsJson(caps.supports_tools, caps.supports_tool_calls,
+-                                                       caps.supports_parallel_tool_calls, caps.supports_system_role);
++        try {
++            toolUseSupported = ctx->validateModelChatTemplate(true, "tool_use");
++        } catch (...) {
++            toolUseSupported = false;
++        }
++        jinja["toolUse"] = toolUseSupported;
++        try {
++            if (ctx->templates && common_chat_templates_has_variant(ctx->templates.get(), "tool_use")) {
++                auto caps = common_chat_templates_get_caps(ctx->templates.get(), "tool_use");
++                jinja["toolUseCaps"] = chatTemplateCapsJson(caps.supports_tools, caps.supports_tool_calls,
++                                                           caps.supports_parallel_tool_calls, caps.supports_system_role);
++            }
++        } catch (...) {
++            // leave toolUseCaps unset
+         }
+ 
+         json info = json::object({
+@@ -343,7 +394,11 @@ namespace rnllama_jsi {
+             {"isChatTemplateSupported", llamaChat},
+         });
+         if (ctx->decision.is_decision_model()) {
+-            info["decision"] = rnllama::from_common_json(ctx->decision.info());
++            try {
++                info["decision"] = rnllama::from_common_json(ctx->decision.info());
++            } catch (...) {
++                /* ignore decision metadata failure */
++            }
+         }
+         return info;
+     }
+@@ -746,12 +801,25 @@ namespace rnllama_jsi {
+                          #if defined(__ANDROID__)
+                          androidLibName = g_android_loaded_library;
+                          #endif
++                         json modelDetails;
++                         try {
++                             modelDetails = modelDetailsJson(ctx);
++                         } catch (...) {
++                             modelDetails = json::object({
++                                 {"metadata", json::object()},
++                                 {"chatTemplates", json::object({
++                                     {"llamaChat", false},
++                                     {"jinja", json::object({{"default", false}, {"toolUse", false}})},
++                                 })},
++                                 {"isChatTemplateSupported", false},
++                             });
++                         }
+                          json result = json::object({
+                              {"gpu", gpuEnabled},
+                              {"reasonNoGPU", reasonNoGPU},
+                              {"systemInfo", common_params_get_system_info(ctx->params)},
+                              // Model metadata and chat template capabilities
+-                             {"model", modelDetailsJson(ctx)},
++                             {"model", modelDetails},
+                              {"devices", usedDevices},
+                              {"androidLib", androidLibName},
+                          });
+diff --git a/node_modules/llama.rn/lib/commonjs/index.js b/node_modules/llama.rn/lib/commonjs/index.js
+index d5f93b6..bc3aa1e 100644
+--- a/node_modules/llama.rn/lib/commonjs/index.js
++++ b/node_modules/llama.rn/lib/commonjs/index.js
+@@ -377,7 +377,7 @@ class LlamaContext {
+   isJinjaSupported() {
+     const {
+       jinja
+-    } = this.model.chatTemplates;
++    } = this.model?.chatTemplates ?? {};
+     return !!jinja?.toolUse || !!jinja?.default;
+   }
+   async getFormattedChat(messages, template, params) {
+@@ -439,7 +439,8 @@ class LlamaContext {
+     const forcePureContent = params?.force_pure_content ?? false;
+     // When force_pure_content is set, accept any model that has a chat_template
+     // string in its metadata without requiring template validation to pass.
+-    const hasChatTemplate = !!this.model.metadata['tokenizer.chat_template'];
++    const meta = this.model?.metadata;
++    const hasChatTemplate = !!(meta && meta['tokenizer.chat_template']);
+     const useJinja = (forcePureContent ? hasChatTemplate : this.isJinjaSupported()) && (params?.jinja ?? true);
+     let tmpl;
+     if (template) tmpl = template;
+diff --git a/node_modules/llama.rn/lib/module/index.js b/node_modules/llama.rn/lib/module/index.js
+index c4aaa5e..350197d 100644
+--- a/node_modules/llama.rn/lib/module/index.js
++++ b/node_modules/llama.rn/lib/module/index.js
+@@ -362,7 +362,7 @@ export class LlamaContext {
+   isJinjaSupported() {
+     const {
+       jinja
+-    } = this.model.chatTemplates;
++    } = this.model?.chatTemplates ?? {};
+     return !!jinja?.toolUse || !!jinja?.default;
+   }
+   async getFormattedChat(messages, template, params) {
+@@ -424,7 +424,8 @@ export class LlamaContext {
+     const forcePureContent = params?.force_pure_content ?? false;
+     // When force_pure_content is set, accept any model that has a chat_template
+     // string in its metadata without requiring template validation to pass.
+-    const hasChatTemplate = !!this.model.metadata['tokenizer.chat_template'];
++    const meta = this.model?.metadata;
++    const hasChatTemplate = !!(meta && meta['tokenizer.chat_template']);
+     const useJinja = (forcePureContent ? hasChatTemplate : this.isJinjaSupported()) && (params?.jinja ?? true);
+     let tmpl;
+     if (template) tmpl = template;
+diff --git a/node_modules/llama.rn/src/index.ts b/node_modules/llama.rn/src/index.ts
+index c49adbc..c47de84 100644
+--- a/node_modules/llama.rn/src/index.ts
++++ b/node_modules/llama.rn/src/index.ts
+@@ -780,7 +780,7 @@ export class LlamaContext {
+   }
+ 
+   isJinjaSupported(): boolean {
+-    const { jinja } = this.model.chatTemplates
++    const { jinja } = this.model?.chatTemplates ?? {}
+     return !!jinja?.toolUse || !!jinja?.default
+   }
+ 
+@@ -858,9 +858,8 @@ export class LlamaContext {
+     const forcePureContent = params?.force_pure_content ?? false
+     // When force_pure_content is set, accept any model that has a chat_template
+     // string in its metadata without requiring template validation to pass.
+-    const hasChatTemplate = !!(this.model.metadata as Record<string, unknown>)[
+-      'tokenizer.chat_template'
+-    ]
++    const meta = this.model?.metadata as Record<string, unknown> | undefined
++    const hasChatTemplate = !!(meta && meta['tokenizer.chat_template'])
+     const useJinja =
+       (forcePureContent ? hasChatTemplate : this.isJinjaSupported()) &&
+       (params?.jinja ?? true)

@@ -1,6 +1,7 @@
 import {
   applyConversationTrim,
   buildSummarizationPrompt,
+  computeSystemPromptNKeep,
   consolidateWithSummary,
   fitMessagesToCharBudget,
   formatPinnedEarlierSummary,
@@ -198,6 +199,23 @@ describe('context summarization helpers', () => {
     expect(consolidated[1].content).toContain('Buster');
     expect(consolidated[2]).toEqual(recent[0]);
     expect(consolidated[3]).toEqual(recent[1]);
+  });
+});
+
+describe('computeSystemPromptNKeep', () => {
+  it('returns 0 for empty system prompts or invalid n_ctx', () => {
+    expect(computeSystemPromptNKeep('', 2048)).toBe(0);
+    expect(computeSystemPromptNKeep('   ', 2048)).toBe(0);
+    expect(computeSystemPromptNKeep('Be concise.', 0)).toBe(0);
+  });
+
+  it('estimates system/persona tokens and caps safely below half of n_ctx', () => {
+    const shortKeep = computeSystemPromptNKeep('You are a witty pirate.', 2048);
+    expect(shortKeep).toBeGreaterThan(32);
+    expect(shortKeep).toBeLessThan(2048 * 0.45);
+
+    const hugePersona = 'A'.repeat(20000);
+    expect(computeSystemPromptNKeep(hugePersona, 1024)).toBe(Math.floor(1024 * 0.45));
   });
 });
 

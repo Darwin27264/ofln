@@ -991,6 +991,7 @@ export function MessageList({
                         fontSize={chatFontSize}
                         lineHeight={msgLineHeight}
                         fontFamily={USER_MSG_FONT_FAMILY}
+                        selectable={false}
                       />
                     )
                   ) : editingIndex === index && msg.role === 'user' ? (
@@ -1073,7 +1074,11 @@ export function MessageList({
               <View style={styles.thoughtContainer}>
                 <Text style={styles.thoughtTitle}>Thinking Process:</Text>
                 <View style={{ width: '100%', maxWidth: '100%', flexShrink: 1 }}>
-                  <Text style={styles.thoughtText}>
+                  <Text
+                    selectable
+                    selectionColor={theme.colors.accent + '44'}
+                    style={styles.thoughtText}
+                  >
                     {msg.thought.replace(/^(?:\s*Thinking Process:\s*)+/i, '').trim()}
                   </Text>
                 </View>

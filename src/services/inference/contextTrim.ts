@@ -238,3 +238,19 @@ export function consolidateWithSummary<T extends TrimableMessage>(
   const summaryMsg = createSummaryMessage(formatPinnedEarlierSummary(summaryText));
   return [systemMessage, summaryMsg, ...recentTurns];
 }
+
+/**
+ * Estimate token count to pin via llama.cpp `n_keep` so native context shifts
+ * never evict the active system / persona prompt.
+ * Always capped below half of `effectiveNCtx` so generation headroom remains safe.
+ */
+export function computeSystemPromptNKeep(
+  systemContent: string | null | undefined,
+  effectiveNCtx: number,
+): number {
+  if (!systemContent || !systemContent.trim()) return 0;
+  if (!Number.isFinite(effectiveNCtx) || effectiveNCtx <= 0) return 0;
+  const estimated = Math.ceil(systemContent.trim().length / CHARS_PER_TOKEN) + 32;
+  const safeMax = Math.max(0, Math.floor(effectiveNCtx * 0.45));
+  return Math.min(estimated, safeMax);
+}

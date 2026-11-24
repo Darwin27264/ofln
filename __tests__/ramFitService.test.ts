@@ -139,6 +139,26 @@ describe('pickLargestNCtxThatFits', () => {
       }),
     ).toBe(512);
   });
+
+  it('caps n_ctx at 2048 when free RAM is below 4 GB', () => {
+    expect(
+      pickLargestNCtxThatFits({
+        availableBytes: 3.5 * GB,
+        modelBytes: 0.5 * GB,
+        requestedNCtx: 4096,
+        cacheType: 'q8_0',
+      }),
+    ).toBe(2048);
+
+    expect(
+      pickLargestNCtxThatFits({
+        availableBytes: 4.5 * GB,
+        modelBytes: 0.5 * GB,
+        requestedNCtx: 4096,
+        cacheType: 'q8_0',
+      }),
+    ).toBe(4096);
+  });
 });
 
 describe('suggestNCtxForRam', () => {

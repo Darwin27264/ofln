@@ -65,7 +65,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
 
     return (
       <Animated.View
-        pointerEvents={isVisible ? 'box-none' : 'none'}
+        pointerEvents={isVisible ? 'auto' : 'none'}
         style={[
           styles.container,
           {
@@ -94,8 +94,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
         {/* Scrollable command list */}
         <ScrollView
           style={styles.scrollList}
+          contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="always"
-          showsVerticalScrollIndicator={false}
+          showsVerticalScrollIndicator={true}
+          nestedScrollEnabled={true}
+          overScrollMode="never"
           bounces={false}
         >
           {matchingCommands.map((item, index) => {
@@ -109,6 +112,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
                 ]}
                 activeOpacity={0.65}
                 onPress={() => onSelectCommand(item)}
+                delayPressIn={50}
                 accessibilityRole="button"
                 accessibilityLabel={`${item.label} command, ${item.description}`}
               >
@@ -163,11 +167,7 @@ CommandPalette.displayName = 'CommandPalette';
 
 const styles = StyleSheet.create({
   container: {
-    position: 'absolute',
-    bottom: '100%',
-    left: 0,
-    right: 0,
-    marginBottom: 10,
+    width: '100%',
     maxHeight: 240,
     borderRadius: 20,
     overflow: 'hidden',
@@ -203,6 +203,9 @@ const styles = StyleSheet.create({
   },
   scrollList: {
     maxHeight: 200,
+  },
+  scrollContent: {
+    flexGrow: 1,
   },
   itemRow: {
     flexDirection: 'row',

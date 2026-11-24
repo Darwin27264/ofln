@@ -17,6 +17,8 @@ import { AppState, type AppStateStatus, type NativeEventSubscription } from 'rea
 export const BOOT_IN_PROGRESS_KEY = '@ofln/boot_in_progress';
 export const SUPPRESS_AUTOLOAD_KEY = '@ofln/suppress_model_autoload';
 export const MODEL_LOAD_IN_PROGRESS_KEY = '@ofln/model_load_in_progress';
+export const BOOT_CRASH_COUNT_KEY = '@ofln/boot_crash_count';
+export const BOOT_CRASH_THRESHOLD = 2;
 
 /** Continuous foreground time before clearing the boot flag. */
 export const BOOT_STABLE_MS = 5000;
@@ -35,8 +37,9 @@ let sharedBootWatch: { cancel: () => void } | null = null;
  * Call once at cold start (before model auto-load).
  *
  * - Uncleared `model_load_in_progress` → Safe Mode (likely native crash/OOM during load).
- * - Uncleared `boot_in_progress` alone → clear quietly (common after Fast Refresh, early
- *   kill, or remount before the 5s stability window — not worth a blocking dialog).
+ * - Uncleared `boot_in_progress` reaching BOOT_CRASH_THRESHOLD (2 consecutive) → Safe Mode.
+ * - First sticky `boot_in_progress` alone → increment crash counter and clear quietly (avoids
+ *   Fast Refresh / early kill false positives).
  */
 export async function checkAndMarkBootStart(): Promise<SafeBootLaunchResult> {
   try {
@@ -49,6 +52,7 @@ export async function checkAndMarkBootStart(): Promise<SafeBootLaunchResult> {
         '[SafeBoot] Uncleared model_load_in_progress — prior load crash/OOM likely',
       );
       await clearModelLoadInProgress();
+      await AsyncStorage.removeItem(BOOT_CRASH_COUNT_KEY);
       await setSuppressModelAutoload(true);
       // Fresh boot mark + Safe Mode for a real load crash.
       await AsyncStorage.setItem(BOOT_IN_PROGRESS_KEY, 'true');
@@ -56,12 +60,27 @@ export async function checkAndMarkBootStart(): Promise<SafeBootLaunchResult> {
     }
 
     if (prev === 'true') {
-      // Sticky boot flag without a load crash — almost always a false positive in RN
-      // (reload / kill before STABLE_MS). Clear and continue without blocking the user.
+      const rawCount = await AsyncStorage.getItem(BOOT_CRASH_COUNT_KEY);
+      const parsedCount = Number.parseInt(rawCount ?? '0', 10);
+      const nextCount = (Number.isFinite(parsedCount) && parsedCount > 0 ? parsedCount : 0) + 1;
+
+      if (nextCount >= BOOT_CRASH_THRESHOLD) {
+        console.warn(
+          `[SafeBoot] ${nextCount} consecutive unclean boots — triggering Safe Mode`,
+        );
+        await AsyncStorage.removeItem(BOOT_CRASH_COUNT_KEY);
+        await setSuppressModelAutoload(true);
+        await AsyncStorage.setItem(BOOT_IN_PROGRESS_KEY, 'true');
+        return { offerSafeMode: true, priorModelLoadCrash: false };
+      }
+
       console.warn(
-        '[SafeBoot] Clearing sticky boot_in_progress (no model-load crash) — skipping Safe Mode dialog',
+        `[SafeBoot] Sticky boot_in_progress (${nextCount}/${BOOT_CRASH_THRESHOLD}) — clearing quietly`,
       );
-      await clearBootInProgress();
+      await AsyncStorage.setItem(BOOT_CRASH_COUNT_KEY, String(nextCount));
+      await AsyncStorage.removeItem(BOOT_IN_PROGRESS_KEY);
+    } else {
+      await AsyncStorage.removeItem(BOOT_CRASH_COUNT_KEY);
     }
 
     await AsyncStorage.setItem(BOOT_IN_PROGRESS_KEY, 'true');
@@ -82,7 +101,7 @@ export async function acknowledgeSafeModeAndContinue(): Promise<void> {
 
 export async function clearBootInProgress(): Promise<void> {
   try {
-    await AsyncStorage.removeItem(BOOT_IN_PROGRESS_KEY);
+    await AsyncStorage.multiRemove([BOOT_IN_PROGRESS_KEY, BOOT_CRASH_COUNT_KEY]);
     console.log('[SafeBoot] boot_in_progress cleared');
   } catch (e) {
     console.warn('[SafeBoot] clearBootInProgress failed', e);

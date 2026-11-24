@@ -233,7 +233,7 @@ export function classifyDownloadError(err: unknown): UserFacingErrorKind {
   if (
     t.includes("couldn't open model") ||
     t.includes('could not open model') ||
-    /\b(corrupt|incomplete|damaged|size mismatch)\b/.test(t)
+    /\b(corrupt|incomplete|damaged|size mismatch|sha-256|integrity check)\b/.test(t)
   ) {
     return 'corrupt';
   }

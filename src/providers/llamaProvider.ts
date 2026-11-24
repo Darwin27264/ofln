@@ -358,18 +358,27 @@ class LlamaProviderService {
 
       // Create language model via the AI SDK provider.
       // `llama.languageModel` accepts the local file path and optional config.
-      const buildOptions = (bare: boolean): Parameters<typeof llama.languageModel>[1] => {
+      type PrepareMode = 'primary' | 'cpu_fallback' | 'bare';
+
+      const buildOptions = (mode: PrepareMode): Parameters<typeof llama.languageModel>[1] => {
+        const isPrimary = mode === 'primary';
+        const isBare = mode === 'bare';
         const ctx: Record<string, unknown> = {
-          n_ctx: bare ? Math.min(512, resolved.n_ctx) : resolved.n_ctx,
-          n_gpu_layers: bare ? 0 : resolved.n_gpu_layers,
+          n_ctx: isBare ? Math.min(512, resolved.n_ctx) : resolved.n_ctx,
+          n_gpu_layers: isPrimary ? resolved.n_gpu_layers : 0,
           use_mlock: resolved.use_mlock,
         };
-        if (!bare) {
-          ctx.flash_attn_type = resolved.flash_attn_type;
-          ctx.n_batch = resolved.n_batch;
+        if (!isBare) {
+          ctx.flash_attn_type = isPrimary ? resolved.flash_attn_type : 'off';
+          ctx.n_batch = isPrimary ? resolved.n_batch : Math.min(resolved.n_batch, 256);
           if (resolved.cache_type_k) ctx.cache_type_k = resolved.cache_type_k;
           if (resolved.cache_type_v) ctx.cache_type_v = resolved.cache_type_v;
-          if (resolved.devices && resolved.devices.length > 0 && resolved.n_gpu_layers > 0) {
+          if (
+            isPrimary &&
+            resolved.devices &&
+            resolved.devices.length > 0 &&
+            resolved.n_gpu_layers > 0
+          ) {
             ctx.devices = resolved.devices;
           }
         }
@@ -378,34 +387,84 @@ class LlamaProviderService {
         };
         if (projectorPath) {
           opts.projectorPath = projectorPath;
-          opts.projectorUseGpu = projectorUseGpu;
+          opts.projectorUseGpu = isPrimary ? projectorUseGpu : false;
         }
         return opts;
       };
 
-      /** Tracks whether the successful prepare used bare (n_ctx≤512) params. */
-      let preparedBare = false;
+      /** Tracks which prepare tier succeeded (used for telemetry & n_ctx reporting). */
+      let preparedMode: PrepareMode = 'primary';
+      let accelFallbackReason: string | undefined;
 
-      const prepareOnce = async (bare: boolean) => {
-        this.modelInstance = llama.languageModel(modelPath, buildOptions(bare));
+      const prepareOnce = async (mode: PrepareMode) => {
+        this.modelInstance = llama.languageModel(modelPath, buildOptions(mode));
         await this.modelInstance.prepare();
-        preparedBare = bare;
+        preparedMode = mode;
       };
 
       const prepareWithBareFallback = async (label: string) => {
         try {
-          await prepareOnce(false);
+          await prepareOnce('primary');
         } catch (primaryError) {
+          const primaryMsg = formatLoadError(primaryError);
           console.warn(
-            `[LlamaProvider] ${label} prepare failed, retrying bare params:`,
-            formatLoadError(primaryError),
+            `[LlamaProvider] ${label} primary prepare failed:`,
+            primaryMsg,
+          );
+          await logError(
+            'LlamaProvider',
+            `${label} primary prepare failed: ${primaryMsg}`,
+            primaryError instanceof Error ? primaryError : new Error(primaryMsg),
+            {
+              modelPath: modelFileName,
+              n_gpu_layers: resolved.n_gpu_layers,
+              devices: resolved.devices,
+              n_ctx: resolved.n_ctx,
+            },
+            'WARN',
           );
           try {
             await this.unloadModel();
           } catch {
             /* ignore */
           }
-          await prepareOnce(true);
+
+          if (resolved.n_gpu_layers > 0) {
+            try {
+              await prepareOnce('cpu_fallback');
+              accelFallbackReason = primaryMsg;
+              const cpuWarning =
+                'GPU/NPU initialization failed — running safely on CPU.';
+              this.lastWarning = cpuWarning;
+              this.setStatus({ warning: cpuWarning });
+              return;
+            } catch (cpuErr) {
+              const cpuMsg = formatLoadError(cpuErr);
+              console.warn(
+                `[LlamaProvider] ${label} CPU fallback failed, retrying bare params:`,
+                cpuMsg,
+              );
+              await logError(
+                'LlamaProvider',
+                `${label} CPU fallback prepare failed: ${cpuMsg}`,
+                cpuErr instanceof Error ? cpuErr : new Error(cpuMsg),
+                {
+                  modelPath: modelFileName,
+                  n_gpu_layers: 0,
+                  n_ctx: resolved.n_ctx,
+                },
+                'WARN',
+              );
+              try {
+                await this.unloadModel();
+              } catch {
+                /* ignore */
+              }
+            }
+          }
+
+          await prepareOnce('bare');
+          accelFallbackReason = accelFallbackReason ?? primaryMsg;
           const fallbackWarning =
             'Model failed to load with GPU/high context. Automatically loaded in safe CPU mode (n_ctx=512, GPU off).';
           this.lastWarning = fallbackWarning;
@@ -503,15 +562,19 @@ class LlamaProviderService {
           return false;
         }
 
+        const effectiveNGpuLayers =
+          preparedMode === 'primary' ? resolved.n_gpu_layers : 0;
         this.captureRuntimeAcceleration(
           modelPath.split('/').pop() || modelPath,
-          resolved.n_gpu_layers,
+          effectiveNGpuLayers,
+          accelFallbackReason,
         );
 
         this.languageModel = this.modelInstance as LanguageModel;
-        this.loadedNCtx = preparedBare
-          ? Math.min(512, resolved.n_ctx)
-          : resolved.n_ctx;
+        this.loadedNCtx =
+          preparedMode === 'bare'
+            ? Math.min(512, resolved.n_ctx)
+            : resolved.n_ctx;
 
         this.setStatus({
           state: 'ready',
@@ -625,14 +688,20 @@ class LlamaProviderService {
    * Snapshot GPU/NPU state once after load (Stages + app logs).
    * Does not run during inference.
    */
-  private captureRuntimeAcceleration(modelName: string, nGpuLayers: number): void {
+  private captureRuntimeAcceleration(
+    modelName: string,
+    nGpuLayers: number,
+    fallbackReason?: string,
+  ): void {
     try {
       const ctx = this.modelInstance?.getContext?.();
-      const gpu = !!(ctx && (ctx as any).gpu);
-      const reasonNoGPU =
-        typeof (ctx as any)?.reasonNoGPU === 'string'
-          ? (ctx as any).reasonNoGPU
+      const gpu = !!(ctx && (ctx as any).gpu) && nGpuLayers > 0;
+      const nativeReasonNoGPU =
+        typeof (ctx as any)?.reasonNoGPU === 'string' &&
+        (ctx as any).reasonNoGPU.trim()
+          ? (ctx as any).reasonNoGPU.trim()
           : undefined;
+      const reasonNoGPU = nativeReasonNoGPU || fallbackReason;
       const devicesRaw = (ctx as any)?.devices;
       const devices = Array.isArray(devicesRaw)
         ? devicesRaw.map(String)
@@ -656,6 +725,7 @@ class LlamaProviderService {
       setRuntimeAccelerationState({
         on: false,
         backendLabel: 'CPU',
+        reasonNoGPU: fallbackReason,
         nGpuLayers: 0,
         modelName,
       });

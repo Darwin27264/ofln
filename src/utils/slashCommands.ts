@@ -102,15 +102,28 @@ export const SLASH_COMMANDS: SlashCommand[] = [
 
 /**
  * Filter slash commands matching user's current draft (e.g. "/st" -> stats).
+ * Supports:
+ * - Direct triggers: "/", " /", "/   "
+ * - Prefix matching: "/st", "  /ctx", "\n/comp"
+ * - Inline triggers: "check this out /s" -> matches stats
+ * - Gracefully suppresses only when command + space + arguments have been typed (e.g. "/demo stream" or "/demo ").
  */
 export function filterSlashCommands(input: string): SlashCommand[] {
-  const trimmed = input.trim();
-  if (!trimmed.startsWith('/')) return [];
+  if (!input) return [];
 
-  // If user typed a space after command (e.g. "/demo "), don't show the palette
-  if (input.includes(' ')) return [];
+  // 1. Direct trailing slash (with any leading or trailing whitespace, e.g. "/", " /", "/  ", "help /")
+  const trailingSlashMatch = input.match(/(?:^|\s)\/\s*$/);
+  if (trailingSlashMatch) {
+    return SLASH_COMMANDS;
+  }
 
-  const query = trimmed.slice(1).toLowerCase();
+  // 2. Active query word following slash (e.g. "/st", "  /ctx", "run /dem")
+  const activeQueryMatch = input.match(/(?:^|\s)\/([a-zA-Z0-9_-]+)$/);
+  if (!activeQueryMatch) {
+    return [];
+  }
+
+  const query = activeQueryMatch[1].toLowerCase();
   if (!query) return SLASH_COMMANDS;
 
   return SLASH_COMMANDS.filter((cmd) => {

@@ -52,7 +52,11 @@ import { llamaProvider } from "../providers/llamaProvider";
 import { ModelCard, ModelInfo } from "../components/ModelCard";
 import { StaggerFadeIn } from "../components/StaggerFadeIn";
 import { useModelFilter } from "../hooks/useModelFilter";
-import { prettifyModelName, getQuantRecommendLabel } from "../utils/modelUtils";
+import {
+  prettifyModelName,
+  getQuantRecommendLabel,
+  isLowBitInefficientQuant,
+} from "../utils/modelUtils";
 import {
   createCancellationToken,
   DownloadCancellationToken,
@@ -2855,6 +2859,9 @@ export default function ModelSelectionScreen(props: ModelSelectionScreenProps) {
                   const sizeGB = quant.size > 0 ? (quant.size / 1024 / 1024 / 1024).toFixed(2) : "Unknown";
                   const recommendLabel = getQuantRecommendLabel(quant.quantization);
                   const isRecommended = recommendLabel != null;
+                  const isLowBit =
+                    isLowBitInefficientQuant(quant.quantization) ||
+                    isLowBitInefficientQuant(quant.fileName);
 
                   return (
                     <TouchableOpacity
@@ -2868,7 +2875,9 @@ export default function ModelSelectionScreen(props: ModelSelectionScreenProps) {
                           `Download ${selectedModelForDownload.name} (${quant.quantization})?\nSize: ${sizeGB}GB` +
                             (recommendLabel === "Accel"
                               ? "\n\nThis quant can use Android GPU/NPU offload when available."
-                              : ""),
+                              : isLowBit
+                                ? "\n\nNote: Ultra-low 2-bit quants like Q2_K lose accuracy and are less efficient on mobile. Prefer Q4_0 or Q4_K_M when RAM allows."
+                                : ""),
                           [
                             {
                               text: "Cancel",
@@ -2928,6 +2937,27 @@ export default function ModelSelectionScreen(props: ModelSelectionScreenProps) {
                                   }}
                                 >
                                   {recommendLabel}
+                                </Text>
+                              </View>
+                            )}
+                            {isLowBit && (
+                              <View
+                                style={{
+                                  backgroundColor: theme.colors.warning + "20",
+                                  paddingHorizontal: 6,
+                                  paddingVertical: 2,
+                                  borderRadius: 4,
+                                }}
+                              >
+                                <Text
+                                  style={{
+                                    fontSize: 10,
+                                    color: theme.colors.warning,
+                                    fontFamily: "Poppins",
+                                    fontWeight: "600",
+                                  }}
+                                >
+                                  Low quality
                                 </Text>
                               </View>
                             )}
@@ -3090,6 +3120,29 @@ export default function ModelSelectionScreen(props: ModelSelectionScreenProps) {
         >
           Import into app copies the file into private storage (recommended). Use external keeps it at its current location.
         </Text>
+        {pendingLocalFile && isLowBitInefficientQuant(pendingLocalFile.fileName) && (
+          <View
+            style={{
+              backgroundColor: theme.colors.warning + "18",
+              borderColor: theme.colors.warning + "55",
+              borderWidth: 1,
+              borderRadius: 10,
+              padding: 10,
+              marginBottom: 14,
+            }}
+          >
+            <Text
+              style={{
+                fontSize: 12,
+                color: theme.colors.warning,
+                fontFamily: "Poppins",
+                lineHeight: 17,
+              }}
+            >
+              Low-bit quant detected ({pendingLocalFile.fileName}). Q2_K/2-bit models suffer noticeable quality loss and run less efficiently on mobile — prefer Q4_0 or Q4_K_M when RAM allows.
+            </Text>
+          </View>
+        )}
         <TouchableOpacity
           onPress={() => void handleImportIntoApp()}
           disabled={addModelBusy}

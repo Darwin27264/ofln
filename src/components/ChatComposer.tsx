@@ -487,6 +487,32 @@ function ChatComposerView({
         </View>
       )}
 
+      {/* Floating Command Palette with hit-testing boundary */}
+      {!isGenerating && !isLoading && userInput.trim().startsWith('/') && (
+        <Animated.View
+          style={[
+            localStyles.commandPaletteOverlay,
+            { transform: liftTransform },
+          ]}
+          pointerEvents="box-none"
+        >
+          <View
+            style={[
+              localStyles.commandPalettePositioner,
+              {
+                bottom: restingBottomPadding + 70 + (pendingAttachment ? 64 : 0),
+              },
+            ]}
+            pointerEvents="box-none"
+          >
+            <CommandPalette
+              userInput={userInput}
+              onSelectCommand={handleSelectCommand}
+            />
+          </View>
+        </Animated.View>
+      )}
+
       <Animated.View
         style={[
           styles.bottomContainer,
@@ -602,13 +628,7 @@ function ChatComposerView({
               </TouchableOpacity>
             </View>
           )}
-          <View style={styles.inputRowWrapper}>
-            {!isGenerating && !isLoading && (
-              <CommandPalette
-                userInput={userInput}
-                onSelectCommand={handleSelectCommand}
-              />
-            )}
+          <View style={styles.inputRowWrapper} pointerEvents="box-none">
             <View ref={addButtonRef} collapsable={false}>
               <TouchableOpacity
                 style={styles.addButtonOutside}
@@ -779,6 +799,20 @@ function ChatComposerView({
 const localStyles = StyleSheet.create({
   inputListening: {
     fontWeight: '600',
+  },
+  commandPaletteOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 9999,
+  },
+  commandPalettePositioner: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    maxHeight: 240,
   },
 });
 

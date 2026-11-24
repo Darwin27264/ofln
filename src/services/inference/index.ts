@@ -57,6 +57,7 @@ export {
   trimConversation,
   applyConversationTrim,
   fitMessagesToCharBudget,
+  computeSystemPromptNKeep,
   type TrimableMessage,
   type ConversationTrimResult,
 } from './contextTrim';
