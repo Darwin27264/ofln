@@ -4,7 +4,7 @@
  * Completely positioned out of flex flow so it never distorts composer layout height.
  */
 
-import React, { useEffect, useRef, useMemo } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -38,12 +38,22 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
     );
 
     const isVisible = matchingCommands.length > 0;
+    const [mounted, setMounted] = useState(isVisible);
+    const [displayCommands, setDisplayCommands] = useState<SlashCommand[]>(matchingCommands);
 
-    const animOpacity = useRef(new Animated.Value(0)).current;
-    const animTranslateY = useRef(new Animated.Value(8)).current;
+    const animOpacity = useRef(new Animated.Value(isVisible ? 1 : 0)).current;
+    const animTranslateY = useRef(new Animated.Value(isVisible ? 0 : 8)).current;
+
+    useLayoutEffect(() => {
+      if (isVisible) {
+        setMounted(true);
+        setDisplayCommands(matchingCommands);
+      }
+    }, [isVisible, matchingCommands]);
 
     useEffect(() => {
-      Animated.parallel([
+      if (!mounted) return;
+      const anim = Animated.parallel([
         Animated.timing(animOpacity, {
           toValue: isVisible ? 1 : 0,
           duration: ANIMATION_DURATIONS.FAST,
@@ -56,10 +66,21 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
           easing: EASING.DECELERATE,
           useNativeDriver: true,
         }),
-      ]).start();
-    }, [isVisible, animOpacity, animTranslateY]);
+      ]);
+      let cancelled = false;
+      anim.start(({ finished }) => {
+        if (cancelled) return;
+        if (!isVisible && finished) {
+          setMounted(false);
+        }
+      });
+      return () => {
+        cancelled = true;
+        anim.stop();
+      };
+    }, [isVisible, mounted, animOpacity, animTranslateY]);
 
-    if (!isVisible) {
+    if (!mounted) {
       return null;
     }
 
@@ -101,8 +122,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
           overScrollMode="never"
           bounces={false}
         >
-          {matchingCommands.map((item, index) => {
-            const isLast = index === matchingCommands.length - 1;
+          {displayCommands.map((item, index) => {
+            const isLast = index === displayCommands.length - 1;
             return (
               <TouchableOpacity
                 key={item.name}

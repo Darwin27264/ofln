@@ -11,7 +11,7 @@
  * - Guaranteed clearance above Android gesture navigation and home buttons
  */
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -203,8 +203,15 @@ function ShareOverlayContent() {
   const pickerAnim = useRef(new Animated.Value(0)).current;
   const responseAnim = useRef(new Animated.Value(0)).current;
   const customInputAnim = useRef(new Animated.Value(0)).current;
+  const pickerAnimRef = useRef<Animated.CompositeAnimation | null>(null);
+  const responseAnimRef = useRef<Animated.CompositeAnimation | null>(null);
+  const customInputAnimRef = useRef<Animated.CompositeAnimation | null>(null);
+  const [modelPickerMounted, setModelPickerMounted] = useState(false);
+  const [customInputMounted, setCustomInputMounted] = useState(false);
 
   const [toastMounted, setToastMounted] = useState(false);
+  const toastMountedRef = useRef(toastMounted);
+  toastMountedRef.current = toastMounted;
   const toastAnim = useRef(new Animated.Value(0)).current;
 
   availableModelsRef.current = availableModels;
@@ -220,25 +227,161 @@ function ShareOverlayContent() {
     }
   }, []);
 
-  // Animate toast overlay
+  // Retain model picker mounted until exit animation finishes
+  useLayoutEffect(() => {
+    if (showModelPicker) {
+      setModelPickerMounted(true);
+    }
+  }, [showModelPicker]);
+
   useEffect(() => {
+    pickerAnimRef.current?.stop();
+    pickerAnimRef.current = null;
+
+    if (showModelPicker) {
+      const anim = Animated.timing(pickerAnim, {
+        toValue: 1,
+        duration: 240,
+        easing: EASING.STANDARD,
+        useNativeDriver: true,
+      });
+      pickerAnimRef.current = anim;
+      anim.start(({ finished }) => {
+        if (finished && pickerAnimRef.current === anim) {
+          pickerAnimRef.current = null;
+        }
+      });
+      return () => {
+        if (pickerAnimRef.current === anim) {
+          anim.stop();
+          pickerAnimRef.current = null;
+        }
+      };
+    }
+
+    if (modelPickerMounted) {
+      const anim = Animated.timing(pickerAnim, {
+        toValue: 0,
+        duration: 200,
+        easing: EASING.STANDARD,
+        useNativeDriver: true,
+      });
+      pickerAnimRef.current = anim;
+      anim.start(({ finished }) => {
+        if (pickerAnimRef.current === anim) {
+          pickerAnimRef.current = null;
+        }
+        if (finished) {
+          setModelPickerMounted(false);
+        }
+      });
+      return () => {
+        if (pickerAnimRef.current === anim) {
+          anim.stop();
+          pickerAnimRef.current = null;
+        }
+      };
+    }
+  }, [showModelPicker, modelPickerMounted, pickerAnim]);
+
+  // Retain custom input mounted until exit animation finishes
+  useLayoutEffect(() => {
+    if (showCustomInput) {
+      setCustomInputMounted(true);
+    }
+  }, [showCustomInput]);
+
+  useEffect(() => {
+    customInputAnimRef.current?.stop();
+    customInputAnimRef.current = null;
+
+    if (showCustomInput) {
+      const anim = Animated.timing(customInputAnim, {
+        toValue: 1,
+        duration: 220,
+        easing: EASING.STANDARD,
+        useNativeDriver: true,
+      });
+      customInputAnimRef.current = anim;
+      anim.start(({ finished }) => {
+        if (finished && customInputAnimRef.current === anim) {
+          customInputAnimRef.current = null;
+        }
+      });
+      return () => {
+        if (customInputAnimRef.current === anim) {
+          anim.stop();
+          customInputAnimRef.current = null;
+        }
+      };
+    }
+
+    if (customInputMounted) {
+      const anim = Animated.timing(customInputAnim, {
+        toValue: 0,
+        duration: 180,
+        easing: EASING.STANDARD,
+        useNativeDriver: true,
+      });
+      customInputAnimRef.current = anim;
+      anim.start(({ finished }) => {
+        if (customInputAnimRef.current === anim) {
+          customInputAnimRef.current = null;
+        }
+        if (finished) {
+          setCustomInputMounted(false);
+        }
+      });
+      return () => {
+        if (customInputAnimRef.current === anim) {
+          anim.stop();
+          customInputAnimRef.current = null;
+        }
+      };
+    }
+  }, [showCustomInput, customInputMounted, customInputAnim]);
+
+  useEffect(() => {
+    return () => {
+      responseAnimRef.current?.stop();
+      responseAnimRef.current = null;
+    };
+  }, []);
+
+  // Retain toast mounted until exit animation finishes
+  useLayoutEffect(() => {
     if (toastMessage) {
       setToastMounted(true);
-      Animated.timing(toastAnim, {
+    }
+  }, [toastMessage]);
+
+  // Animate toast overlay
+  useEffect(() => {
+    if (!toastMessage && !toastMountedRef.current) return;
+    if (toastMessage) {
+      const anim = Animated.timing(toastAnim, {
         toValue: 1,
         duration: 160,
         easing: EASING.EASE_OUT,
         useNativeDriver: true,
-      }).start();
+      });
+      anim.start();
+      return () => {
+        anim.stop();
+      };
     } else {
-      Animated.timing(toastAnim, {
+      const anim = Animated.timing(toastAnim, {
         toValue: 0,
         duration: 140,
         easing: EASING.EASE_IN,
         useNativeDriver: true,
-      }).start(({ finished }) => {
+      });
+      anim.start(({ finished }) => {
         if (finished) setToastMounted(false);
       });
+      return () => {
+        anim.stop();
+      };
     }
   }, [toastMessage, toastAnim]);
 
@@ -303,7 +446,7 @@ function ShareOverlayContent() {
     scaleAnim.setValue(0.96);
     translateYAnim.setValue(24);
 
-    Animated.parallel([
+    const anim = Animated.parallel([
       Animated.timing(opacityAnim, {
         toValue: 1,
         duration: 240,
@@ -322,7 +465,12 @@ function ShareOverlayContent() {
         easing: EASING.EASE_OUT,
         useNativeDriver: true,
       }),
-    ]).start();
+    ]);
+    anim.start();
+
+    return () => {
+      anim.stop();
+    };
   }, [opacityAnim, scaleAnim, translateYAnim]);
 
   // Load payload from Native Intent
@@ -572,12 +720,6 @@ function ShareOverlayContent() {
     animatePanelLayout(240);
     const nextOpen = !showModelPicker;
     setShowModelPicker(nextOpen);
-    Animated.timing(pickerAnim, {
-      toValue: nextOpen ? 1 : 0,
-      duration: 240,
-      easing: EASING.STANDARD,
-      useNativeDriver: true,
-    }).start();
 
     if (nextOpen && availableModels.length === 0) {
       getAvailableModelsList().then(setAvailableModels).catch(() => {});
@@ -587,12 +729,6 @@ function ShareOverlayContent() {
   const handleSelectModel = async (item: { fileName: string; filePath: string }) => {
     animatePanelLayout(240);
     setShowModelPicker(false);
-    Animated.timing(pickerAnim, {
-      toValue: 0,
-      duration: 200,
-      easing: EASING.STANDARD,
-      useNativeDriver: true,
-    }).start();
 
     if (item.fileName === modelName && llamaProvider.isReady()) {
       return;
@@ -692,12 +828,20 @@ function ShareOverlayContent() {
     lastStreamedTextRef.current = '';
     setTps(null);
     setIsGenerating(true);
-    Animated.timing(responseAnim, {
+    responseAnimRef.current?.stop();
+    responseAnim.setValue(0);
+    const respAnim = Animated.timing(responseAnim, {
       toValue: 1,
       duration: 260,
       easing: EASING.STANDARD,
       useNativeDriver: true,
-    }).start();
+    });
+    responseAnimRef.current = respAnim;
+    respAnim.start(({ finished }) => {
+      if (finished && responseAnimRef.current === respAnim) {
+        responseAnimRef.current = null;
+      }
+    });
 
     const loadedName = await ensureModelLoaded();
     if (!loadedName) {
@@ -943,8 +1087,9 @@ function ShareOverlayContent() {
         </View>
 
         {/* Model Picker Drawer/Dropdown (Subtle animated slide, scale & fade) */}
-        {showModelPicker && (
+        {modelPickerMounted && (
           <Animated.View
+            pointerEvents={showModelPicker ? 'auto' : 'none'}
             style={[
               styles.modelPickerCard,
               {
@@ -1176,24 +1321,11 @@ function ShareOverlayContent() {
                     onPress={() => {
                       if (pill.id === 'custom') {
                         animatePanelLayout(240);
-                        const nextCustom = !showCustomInput;
-                        setShowCustomInput(nextCustom);
-                        Animated.timing(customInputAnim, {
-                          toValue: nextCustom ? 1 : 0,
-                          duration: 220,
-                          easing: EASING.STANDARD,
-                          useNativeDriver: true,
-                        }).start();
+                        setShowCustomInput((prev) => !prev);
                       } else {
                         if (showCustomInput) {
                           animatePanelLayout(240);
                           setShowCustomInput(false);
-                          Animated.timing(customInputAnim, {
-                            toValue: 0,
-                            duration: 180,
-                            easing: EASING.STANDARD,
-                            useNativeDriver: true,
-                          }).start();
                         }
                         executePrompt(pill.id);
                       }
@@ -1222,8 +1354,9 @@ function ShareOverlayContent() {
           </View>
 
           {/* Inline Ask Input (Subtle animated slide, scale & fade) */}
-          {showCustomInput && (
+          {customInputMounted && (
             <Animated.View
+              pointerEvents={showCustomInput ? 'auto' : 'none'}
               style={[
                 styles.customInputContainer,
                 {

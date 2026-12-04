@@ -26,7 +26,7 @@ OFLN does **not** train models on your conversations and does **not** send promp
 
 ## When the network is used
 
-Network access is for **model discovery and download**, **user-configured Source Monitor URLs**, and whatever your **OS** does for speech — not for cloud chat completion.
+Network access is for **model discovery and download**, **user-configured Source Monitor URLs**, an **automatic startup & manual GitHub Releases version check** (direct GitHub Android builds only — disabled on `foss`/F-Droid and iOS), and whatever your **OS** does for speech — not for cloud chat completion.
 
 | Action | Host / channel | What is sent |
 |--------|----------------|--------------|
@@ -36,6 +36,7 @@ Network access is for **model discovery and download**, **user-configured Source
 | Optional HF token | Stored in Keychain; attached **only** for `huggingface.co` hosts | Token never sent to non-HF URLs by OFLN’s auth helper |
 | Backup re-download after restore | Catalogued download URLs (typically HF) | Same download path as a normal model pull |
 | Source Monitor / LLM prompt tasks (Settings → Tasks) | **URL you configure** (Source Monitor only) | Periodic GET for Source Monitor; **LLM prompt** tasks stay on-device (no fetch). Results stored locally |
+| App update check (startup & Info → version pill, direct GitHub Android builds only) | `api.github.com/repos/Darwin27264/ofln/releases/latest` (fallback `/releases`) | Standard HTTPS GET (`User-Agent: ofln-app`) to compare release tag semver; **zero** user, device, or chat data sent. If you tap Update on direct GitHub Android builds, downloads the signed APK asset from `github.com` (skipped on `foss`/F-Droid and iOS) |
 
 **Inference / chat:** runs via on-device `llama.rn` / llama.cpp. No OFLN cloud completion endpoint.
 
@@ -63,6 +64,7 @@ Network access is for **model discovery and download**, **user-configured Source
 - **Gated Hugging Face repos** need a token you provide; OFLN only uses it for HF hosts.
 - **Third-party model hosts:** if you paste a non-HF URL, the download client fetches that URL. Prefer trusted sources.
 - **OS services** (STT, TTS, share targets, system updates, background fetch) have their own privacy policies. iOS may defer long on-device analysis until the app is open again.
+- **Startup update check (`api.github.com`):** on direct GitHub Android builds (`IS_FOSS_BUILD = false`), 3s after launch and when tapping the version badge in Info, OFLN sends an unauthenticated GET to GitHub's public Releases API to check for newer stable tags. Standard HTTPS metadata (your IP address / TLS request headers) is visible to GitHub; no accounts, analytics IDs, or chat data are transmitted. The pure `foss` Android build (`IS_FOSS_BUILD = true`) disables this GitHub check completely and omits `REQUEST_INSTALL_PACKAGES` so updates are handled by F-Droid.
 
 ---
 

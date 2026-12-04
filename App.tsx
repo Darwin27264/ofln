@@ -22,7 +22,6 @@ import { downloadModel, DownloadCancellationToken, type DownloadProgressInfo, ha
 import { resolveHfDownloadUrl } from "./src/services/hfModelHelpers";
 import { releaseAllLlama } from "llama.rn";
 import RNFS from "react-native-fs";
-import axios from "axios";
 
 // Theme
 import { ThemeProvider, useTheme } from "./src/context/ThemeContext";
@@ -51,6 +50,7 @@ import { EdgeGlow } from "./src/components/EdgeGlow";
 import { UpdatePromptModal } from "./src/components/UpdatePromptModal";
 import {
   checkForAppUpdate,
+  isInAppUpdateSupported,
   isUpdateDismissed,
   dismissUpdate,
   type AppUpdateInfo,
@@ -124,6 +124,13 @@ type Message = {
   personaAvatar?: string;
   personaAvatarUri?: string;
 };
+
+const INITIAL_CONVERSATION: Message[] = [
+  {
+    role: "system",
+    content: "This is a conversation between user and assistant, a friendly chatbot.",
+  },
+];
 
 function AppContent(): React.JSX.Element {
   const { theme, isTransitioning } = useTheme();
@@ -232,13 +239,6 @@ function AppContent(): React.JSX.Element {
     return () => anim.stop();
   }, [frostedChromeOpen, chromeFrost]);
 
-  const INITIAL_CONVERSATION: Message[] = [
-    {
-      role: "system",
-      content: "This is a conversation between user and assistant, a friendly chatbot.",
-    },
-  ];
-
   const [context, setContext] = useState<any>(null);
   const [conversation, setConversation] = useState<Message[]>(INITIAL_CONVERSATION);
   const [userInput, setUserInput] = useState<string>("");
@@ -337,7 +337,7 @@ function AppContent(): React.JSX.Element {
   const [showUpdateModal, setShowUpdateModal] = useState(false);
 
   useEffect(() => {
-    if (!bootstrapped) return;
+    if (!bootstrapped || !isInAppUpdateSupported()) return;
     let timer: NodeJS.Timeout | null = null;
 
     timer = setTimeout(async () => {
@@ -548,7 +548,6 @@ function AppContent(): React.JSX.Element {
   const [chatFontSize, setChatFontSizeState] = useState<ChatFontSize>(DEFAULT_CHAT_FONT_SIZE);
   const [chromeScale, setChromeScaleState] = useState<ChromeScale>(DEFAULT_CHROME_SCALE);
   const [selectedPersona, setSelectedPersona] = useState<Persona | null>(null);
-  const [availablePersonas, setAvailablePersonas] = useState<Persona[]>([]);
 
   const selectedGGUFRef = useRef<string | null>(selectedGGUF);
   selectedGGUFRef.current = selectedGGUF;
@@ -665,11 +664,9 @@ function AppContent(): React.JSX.Element {
    */
   const loadAvailablePersonas = useCallback(async () => {
     try {
-      const personas = await getPersonasEnsured();
-      setAvailablePersonas(personas);
+      await getPersonasEnsured();
     } catch (error) {
       console.error("Error loading personas:", error);
-      setAvailablePersonas([]);
     }
   }, []);
 
@@ -1426,11 +1423,13 @@ function AppContent(): React.JSX.Element {
           opacity: chromeFrost,
         }}
       />
-      <UpdatePromptModal
-        visible={showUpdateModal}
-        updateInfo={autoUpdateInfo}
-        onDismiss={handleDismissUpdateModal}
-      />
+      {isInAppUpdateSupported() && (
+        <UpdatePromptModal
+          visible={showUpdateModal}
+          updateInfo={autoUpdateInfo}
+          onDismiss={handleDismissUpdateModal}
+        />
+      )}
     </View>
   );
 }

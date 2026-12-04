@@ -393,7 +393,7 @@ class LlamaProviderService {
       };
 
       /** Tracks which prepare tier succeeded (used for telemetry & n_ctx reporting). */
-      let preparedMode: PrepareMode = 'primary';
+      let preparedMode = 'primary' as PrepareMode;
       let accelFallbackReason: string | undefined;
 
       const prepareOnce = async (mode: PrepareMode) => {

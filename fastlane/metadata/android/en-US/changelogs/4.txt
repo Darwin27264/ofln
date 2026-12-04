@@ -1,0 +1,5 @@
+• Upgraded llama.rn to 0.13.0-rc.12 with Hexagon v69 guards and 16KB page-size verification.
+• Added in-app GitHub Releases update checker for direct APK builds.
+• Smoothed light/dark theme transitions, collapsible titles, and transparent system bars.
+• Added floating "/" slash-command palette and low-RAM context/quantization safeguards.
+• Improved CPU fallback, crash recovery threshold, and UI stability.

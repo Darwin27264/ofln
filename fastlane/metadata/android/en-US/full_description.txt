@@ -19,6 +19,6 @@ KEY FEATURES:
 • Full Backup & Restore: Export chats as JSON or save full application configurations to a zip archive without exposing private tokens.
 
 PRIVACY GUARANTEE:
-Your prompts, replies, documents, OCR extracts, and settings never leave your device. The only network requests made by ofln are when you explicitly browse or download models from Hugging Face or configure a URL to fetch in Source Monitor. There are zero tracking scripts, zero ads, and zero analytics.
+Your prompts, replies, documents, OCR extracts, and settings never leave your device. Aside from when you explicitly browse or download models from Hugging Face or configure a URL to fetch in Source Monitor, direct GitHub APK builds perform an automatic startup and manual GitHub Releases version check (sending zero prompts, device IDs, or user data), while FOSS/F-Droid builds disable in-app update checks, omit self-install permissions, and rely on F-Droid for updates. There are zero tracking scripts, zero ads, and zero analytics.
 
 ofln is free and open source software licensed under the GNU General Public License v3.0 (GPL-3.0).

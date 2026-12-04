@@ -693,9 +693,11 @@ describe('Milestone 3: Chat Screen Transition Lag Mitigation', () => {
         });
 
       let tree: renderer.ReactTestRenderer | null = null;
-      act(() => {
+      await act(async () => {
         tree = renderer.create(<ConversationScreen {...dummyConversationProps} />);
         jest.runOnlyPendingTimers();
+        await Promise.resolve();
+        await Promise.resolve();
       });
 
       // Verify runAfterInteractions was registered
@@ -708,13 +710,18 @@ describe('Milestone 3: Chat Screen Transition Lag Mitigation', () => {
       // Now run deferred task
       await act(async () => {
         deferredCallback!();
+        await Promise.resolve();
+        await Promise.resolve();
       });
 
       expect(chatHistoryService.getAllChats).toHaveBeenCalled();
+      await act(async () => {
+        tree!.unmount();
+      });
       runAfterInteractionsSpy.mockRestore();
     });
 
-    test('hardware back press handler returns false when visible=false so system back is not intercepted', () => {
+    test('hardware back press handler returns false when visible=false so system back is not intercepted', async () => {
       const originalPlatform = Platform.OS;
       (Platform as any).OS = 'android';
       try {
@@ -729,9 +736,11 @@ describe('Milestone 3: Chat Screen Transition Lag Mitigation', () => {
           });
 
         let tree: renderer.ReactTestRenderer | null = null;
-        act(() => {
+        await act(async () => {
           tree = renderer.create(<ConversationScreen {...dummyConversationProps} visible={false} />);
           jest.runOnlyPendingTimers();
+          await Promise.resolve();
+          await Promise.resolve();
         });
 
         expect(backPressHandler).not.toBeNull();
@@ -739,28 +748,38 @@ describe('Milestone 3: Chat Screen Transition Lag Mitigation', () => {
         const result = backPressHandler!();
         expect(result).toBe(false);
 
+        await act(async () => {
+          tree!.unmount();
+        });
         addEventListenerSpy.mockRestore();
       } finally {
         (Platform as any).OS = originalPlatform;
       }
     });
 
-    test('stops active speaking and listening when visible becomes false', () => {
+    test('stops active speaking and listening when visible becomes false', async () => {
       let tree: renderer.ReactTestRenderer | null = null;
-      act(() => {
+      await act(async () => {
         tree = renderer.create(<ConversationScreen {...dummyConversationProps} visible={true} />);
         jest.runOnlyPendingTimers();
+        await Promise.resolve();
+        await Promise.resolve();
       });
 
       expect(stopSpeaking).not.toHaveBeenCalled();
 
       // Toggle to invisible (parked)
-      act(() => {
+      await act(async () => {
         tree!.update(<ConversationScreen {...dummyConversationProps} visible={false} />);
         jest.runOnlyPendingTimers();
+        await Promise.resolve();
+        await Promise.resolve();
       });
 
       expect(stopSpeaking).toHaveBeenCalled();
+      await act(async () => {
+        tree!.unmount();
+      });
     });
 
     test('ConversationScreen is wrapped in React.memo and skips re-render when parent re-renders with stable props', () => {

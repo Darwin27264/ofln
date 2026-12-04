@@ -21,6 +21,7 @@ import { showAlert } from '../components/CustomAlert';
 import Clipboard from '@react-native-clipboard/clipboard';
 import { FloatingBackButton } from '../components/FloatingBackButton';
 import { BottomSheet } from '../components/BottomSheet';
+import { useFadeScalePresence } from '../hooks/useFadeScalePresence';
 import { useCollapsibleTitle } from '../hooks/useCollapsibleTitle';
 import { CollapsibleTitle } from '../components/CollapsibleTitle';
 import { useFloatingBackBottom, useScrollPadForFloatingBack } from '../utils/layoutInsets';
@@ -334,12 +335,14 @@ const StagesScreen: FC<Props> = ({ downloadedModels, onBack }) => {
 
   const runPillAnimation = useCallback((animation: Animated.CompositeAnimation) => {
     currentAnimation.current = animation;
-    animation.start((finished) => {
+    animation.start(({ finished }) => {
       // Clear the busy flag when the run completes or is interrupted.
       if (!finished || isMountedRef.current) {
         isAnimating.current = false;
       }
-      currentAnimation.current = null;
+      if (currentAnimation.current === animation) {
+        currentAnimation.current = null;
+      }
     });
   }, []);
 
@@ -416,10 +419,12 @@ const StagesScreen: FC<Props> = ({ downloadedModels, onBack }) => {
       ]);
 
       currentAnimation.current = outAnimation;
-      outAnimation.start((finished) => {
+      outAnimation.start(({ finished }) => {
         if (!finished || !isMountedRef.current) {
           isAnimating.current = false;
-          currentAnimation.current = null;
+          if (currentAnimation.current === outAnimation) {
+            currentAnimation.current = null;
+          }
           return;
         }
 
@@ -583,27 +588,7 @@ const StagesScreen: FC<Props> = ({ downloadedModels, onBack }) => {
   const infAnim = useChartAnimations(stats?.timeData);
   const modalAnim = useRef(new Animated.Value(OVERLAY_MOTION.FROM_SCALE)).current;
   const modalOpacity = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    if (modalVisible) {
-      modalAnim.setValue(OVERLAY_MOTION.FROM_SCALE);
-      modalOpacity.setValue(0);
-      Animated.parallel([
-        Animated.timing(modalOpacity, {
-          toValue: 1,
-          duration: OVERLAY_MOTION.FADE_IN_MS,
-          easing: EASING.EASE_OUT,
-          useNativeDriver: true,
-        }),
-        Animated.timing(modalAnim, {
-          toValue: 1,
-          duration: OVERLAY_MOTION.SCALE_IN_MS,
-          easing: EASING.EASE_OUT,
-          useNativeDriver: true,
-        }),
-      ]).start();
-    }
-  }, [modalVisible, modalAnim, modalOpacity]);
+  const modalMounted = useFadeScalePresence(modalVisible, modalOpacity, modalAnim);
 
   const stylesLocalWithTheme = createStylesLocal(theme.colors);
   
@@ -1329,22 +1314,34 @@ const StagesScreen: FC<Props> = ({ downloadedModels, onBack }) => {
       </View>
 
       {/* Detail modal */}
-      <Modal visible={modalVisible} transparent animationType="none">
-        <TouchableOpacity
-          style={[stylesLocalWithTheme.modalOverlay, { backgroundColor: theme.colors.overlay }]}
-          activeOpacity={1}
-          onPress={() => setModalVisible(false)}
+      <Modal
+        visible={modalMounted}
+        transparent
+        animationType="none"
+        statusBarTranslucent
+        onRequestClose={() => setModalVisible(false)}
+      >
+        <View
+          style={stylesLocalWithTheme.modalOverlay}
+          pointerEvents={modalVisible ? 'auto' : 'none'}
         >
-          <TouchableWithoutFeedback>
-            <Animated.View style={[
-              stylesLocalWithTheme.modalCard,
-              { 
-                opacity: modalOpacity,
-                transform: [{ scale: modalAnim }], 
-                alignItems: 'flex-start',
-                backgroundColor: theme.colors.card,
-              }
-            ]}>
+          <TouchableWithoutFeedback onPress={() => setModalVisible(false)}>
+            <Animated.View
+              style={[
+                StyleSheet.absoluteFillObject,
+                { backgroundColor: theme.colors.overlay, opacity: modalOpacity },
+              ]}
+            />
+          </TouchableWithoutFeedback>
+          <Animated.View style={[
+            stylesLocalWithTheme.modalCard,
+            { 
+              opacity: modalOpacity,
+              transform: [{ scale: modalAnim }], 
+              alignItems: 'flex-start',
+              backgroundColor: theme.colors.card,
+            }
+          ]}>
               <Text style={[stylesLocalWithTheme.modalTitle, { color: theme.colors.text }]}>
                 {graphType === 'tps' ? 'Tokens Per Second (decode)' : 'Decode Time (ms)'}
               </Text>
@@ -1376,10 +1373,9 @@ const StagesScreen: FC<Props> = ({ downloadedModels, onBack }) => {
                     }}
                   />
                 </View>
-              )}
-            </Animated.View>
-          </TouchableWithoutFeedback>
-        </TouchableOpacity>
+                )}
+              </Animated.View>
+          </View>
       </Modal>
 
       {/* Hardware acceleration detail popup */}

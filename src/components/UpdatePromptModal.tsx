@@ -237,7 +237,7 @@ export const UpdatePromptModal: React.FC<UpdatePromptModalProps> = ({
           <View
             style={[
               styles.infoPillRow,
-              { backgroundColor: theme.colors.cardBackground, borderColor: theme.colors.border },
+              { backgroundColor: theme.colors.card, borderColor: theme.colors.border },
             ]}
           >
             <View style={styles.infoPillItem}>

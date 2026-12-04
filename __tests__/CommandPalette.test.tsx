@@ -11,6 +11,7 @@ jest.mock('react-native-device-info', () => ({
 }));
 
 import React from 'react';
+import { Animated } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 import { CommandPalette } from '../src/components/CommandPalette';
 
@@ -93,5 +94,77 @@ describe('CommandPalette', () => {
     expect(onSelect).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'stats', label: '/stats' }),
     );
+  });
+
+  describe('exit unmount timing & cleanup', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+
+    afterEach(() => {
+      act(() => {
+        jest.runOnlyPendingTimers();
+      });
+      jest.useRealTimers();
+    });
+
+    it('keeps commands mounted during exit animation and unmounts after completion', () => {
+      let tree: renderer.ReactTestRenderer;
+      act(() => {
+        tree = renderer.create(
+          <CommandPalette userInput="/" onSelectCommand={jest.fn()} />,
+        );
+      });
+      act(() => {
+        jest.advanceTimersByTime(200);
+      });
+      expect(tree!.toJSON()).not.toBeNull();
+
+      // Dismiss palette by clearing input
+      act(() => {
+        tree!.update(
+          <CommandPalette userInput="" onSelectCommand={jest.fn()} />,
+        );
+      });
+
+      // Immediately after dismissal (exit animation still in progress), remains mounted with items
+      expect(tree!.toJSON()).not.toBeNull();
+      const textsDuringExit = tree!.root
+        .findAllByType('Text' as any)
+        .map((t: any) => t.props.children);
+      expect(textsDuringExit).toContain('/stats');
+
+      // After exit animation completes (FAST = 150ms), unmounts cleanly
+      act(() => {
+        jest.advanceTimersByTime(200);
+      });
+      expect(tree!.toJSON()).toBeNull();
+    });
+
+    it('stops running animation on unmount', () => {
+      const stopSpy = jest.fn();
+      const parallelSpy = jest.spyOn(Animated, 'parallel').mockImplementation(
+        () =>
+          ({
+            start: jest.fn(),
+            stop: stopSpy,
+            reset: jest.fn(),
+          }) as any,
+      );
+
+      let tree: renderer.ReactTestRenderer;
+      act(() => {
+        tree = renderer.create(
+          <CommandPalette userInput="/" onSelectCommand={jest.fn()} />,
+        );
+      });
+
+      act(() => {
+        tree!.unmount();
+      });
+
+      expect(stopSpy).toHaveBeenCalled();
+      parallelSpy.mockRestore();
+    });
   });
 });

@@ -23,7 +23,7 @@
  * - Uses centralized animation configuration
  */
 
-import React, { useRef, useEffect, useMemo, useState } from "react";
+import React, { useRef, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import {
   View,
   Text,
@@ -276,6 +276,9 @@ export const ModelCard: React.FC<ModelCardProps> = React.memo(({
   // Track if this specific card has been initialized (prevents re-triggering)
   const hasInitializedRef = useRef(false);
   const cardAnimationRef = useRef<Animated.CompositeAnimation | null>(null);
+  const dropdownAnimRef = useRef<Animated.CompositeAnimation | null>(null);
+  const showDropdown = isExpanded && !isDownloading && !isPaused && !isLoading;
+  const [dropdownMounted, setDropdownMounted] = useState(showDropdown);
   
   /**
    * Initialize and trigger card animation only once per model on initial mount
@@ -318,11 +321,17 @@ export const ModelCard: React.FC<ModelCardProps> = React.memo(({
       cardOpacity.setValue(0);
       cardTranslateY.setValue(20);
       
+      let cancelled = false;
+      let rafId: number | null = null;
+
       // Use InteractionManager to ensure layout is complete before animating
       // This prevents glitches from animating before layout measurement
       const interaction = InteractionManager.runAfterInteractions(() => {
+        if (cancelled) return;
         // Use requestAnimationFrame for one more frame to ensure smooth start
-        requestAnimationFrame(() => {
+        rafId = requestAnimationFrame(() => {
+          rafId = null;
+          if (cancelled) return;
           // Start animation with index-based delay for staggered effect
           // Uses centralized configuration for consistency
           const delay = getStaggeredDelay(index);
@@ -340,19 +349,26 @@ export const ModelCard: React.FC<ModelCardProps> = React.memo(({
           ]);
           
           cardAnimationRef.current = animation;
-          animation.start((finished) => {
+          animation.start(({ finished }) => {
+            if (cardAnimationRef.current === animation) {
+              cardAnimationRef.current = null;
+            }
             if (finished) {
               // Ensure final values are exactly correct after animation
               cardOpacity.setValue(1);
               cardTranslateY.setValue(0);
             }
-            cardAnimationRef.current = null;
           });
         });
       });
       
       return () => {
+        cancelled = true;
         interaction.cancel();
+        if (rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
         if (cardAnimationRef.current) {
           cardAnimationRef.current.stop();
           cardAnimationRef.current = null;
@@ -366,14 +382,25 @@ export const ModelCard: React.FC<ModelCardProps> = React.memo(({
     }
   }, [modelKey, index, isInitialAnimationPhase, animatedModelIds, cardOpacity, cardTranslateY]);
 
+  useLayoutEffect(() => {
+    if (showDropdown) {
+      setDropdownMounted(true);
+    }
+  }, [showDropdown]);
+
   /**
    * Animate dropdown when expanded state changes
    * Only animates if not downloading or loading
    * Optimized: Faster animations for better mobile responsiveness
    */
   useEffect(() => {
-    if (isExpanded && !isDownloading && !isLoading) {
-      Animated.parallel([
+    if (dropdownAnimRef.current) {
+      dropdownAnimRef.current.stop();
+      dropdownAnimRef.current = null;
+    }
+
+    if (showDropdown) {
+      const anim = Animated.parallel([
         Animated.timing(dropdownTranslateY, {
           toValue: 0,
           ...ANIMATION_CONFIG.menu,
@@ -384,9 +411,19 @@ export const ModelCard: React.FC<ModelCardProps> = React.memo(({
           easing: EASING.STANDARD,
           useNativeDriver: true,
         }),
-      ]).start();
-    } else {
-      Animated.parallel([
+      ]);
+      dropdownAnimRef.current = anim;
+      anim.start(({ finished }) => {
+        if (dropdownAnimRef.current === anim) {
+          dropdownAnimRef.current = null;
+        }
+        if (finished) {
+          dropdownTranslateY.setValue(0);
+          dropdownOpacity.setValue(1);
+        }
+      });
+    } else if (dropdownMounted) {
+      const anim = Animated.parallel([
         Animated.timing(dropdownTranslateY, {
           toValue: -20,
           duration: ANIMATION_CONFIG.menu.duration - 30,
@@ -399,9 +436,27 @@ export const ModelCard: React.FC<ModelCardProps> = React.memo(({
           easing: EASING.ACCELERATE,
           useNativeDriver: true,
         }),
-      ]).start();
+      ]);
+      dropdownAnimRef.current = anim;
+      anim.start(({ finished }) => {
+        if (dropdownAnimRef.current === anim) {
+          dropdownAnimRef.current = null;
+        }
+        if (finished) {
+          dropdownTranslateY.setValue(-20);
+          dropdownOpacity.setValue(0);
+          setDropdownMounted(false);
+        }
+      });
     }
-  }, [isExpanded, isDownloading, isLoading, dropdownTranslateY, dropdownOpacity]);
+
+    return () => {
+      if (dropdownAnimRef.current) {
+        dropdownAnimRef.current.stop();
+        dropdownAnimRef.current = null;
+      }
+    };
+  }, [showDropdown, dropdownMounted, dropdownTranslateY, dropdownOpacity]);
 
   // Memoize quantization extraction and date formatting
   const modelQuantization = useMemo(() => extractQuantization(model.fileName), [model.fileName]);
@@ -892,8 +947,9 @@ export const ModelCard: React.FC<ModelCardProps> = React.memo(({
         </TouchableOpacity>
 
         {/* Dropdown menu */}
-        {isExpanded && !isDownloading && !isPaused && !isLoading && (
+        {dropdownMounted && (
           <Animated.View
+            pointerEvents={showDropdown ? "auto" : "none"}
             style={{
               borderTopWidth: isDownloaded ? 0 : 1,
               borderTopColor: theme.colors.border,

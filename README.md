@@ -33,7 +33,7 @@ A private AI that runs fully offline on your phone, with no account and no cloud
 | Platform | Channel | Status | How to Install |
 |:---|:---|:---|:---|
 | **Android** | **Obtainium** (Recommended) | 🟢 **1-Tap Auto-Update** | Tap [Install via Obtainium](https://apps.obtainium.imranr.dev/add?r=https://github.com/Darwin27264/ofln) to track and auto-update releases directly. |
-| **Android** | **Direct APK** | 🟢 **APK Available** | Download [`ofln-v1.2.apk`](https://github.com/Darwin27264/ofln/releases/latest) (Universal package for Android 7.0+ / API 24+). |
+| **Android** | **Direct APK** | 🟢 **APK Available** | Download [`ofln-v1.2.1.apk`](https://github.com/Darwin27264/ofln/releases/latest) (Universal package for Android 7.0+ / API 24+). |
 | **Android** | **F-Droid** | 🟡 **Recipe Ready** | Pure FOSS build without proprietary blobs (`metadata/com.ofln.yml`). See [DISTRIBUTION.md](docs/DISTRIBUTION.md). |
 | **iOS** | **Source / TestFlight** | 🟡 **Build from Source** | Build from source with Xcode on macOS (see [Setup](#setup)). TestFlight preparation documented in [DISTRIBUTION.md](docs/DISTRIBUTION.md). |
 
@@ -177,7 +177,7 @@ npm run ios        # Launch on iOS simulator or device
 
 | Destination | Details |
 |---|---|
-| **Leaves Device** | Only when downloading or browsing models from Hugging Face, or fetching user-specified URLs in Source Monitor tasks. |
+| **Leaves Device** | Only when downloading/browsing models from Hugging Face, fetching user-specified URLs in Source Monitor tasks, or checking GitHub Releases (`api.github.com`) for app updates (zero user/chat data sent). |
 | **Stays Local** | All chats, prompts, model weights, personas, task schedules, OCR processing, and performance metrics. |
 | **Never Exported** | Hugging Face tokens and downloaded GGUF weights are excluded from backup archives. |
 
@@ -210,10 +210,12 @@ Inference never communicates with an ofln cloud server. There are no tracking sc
 | **Lint CI** | `npm run lint:ci` | Runs ESLint on critical service and guard paths. |
 | **Typecheck** | `npm run typecheck` | Checks critical path TypeScript types. |
 | **Full Typecheck** | `npm run typecheck:full` | Runs project-wide `tsc --noEmit`. |
-| **Build Release APK** | `npm run android:build-release` | Assembles all release APKs via Gradle (`assembleRelease`). |
+| **Build Release APKs** | `npm run android:build-release` | Assembles both Play (`assemblePlayRelease`) and pure FOSS (`assembleFossRelease`) release APKs cleanly. |
 | **Build FOSS Release** | `npm run android:build-foss` | Pure FOSS APK for F-Droid without Google ML Kit blobs (`assembleFossRelease`). |
 | **Build Play Release** | `npm run android:build-play` | Standard release APK with on-device ML Kit OCR (`assemblePlayRelease`). |
-| **Extract Release APK** | `npm run android:extract-release` | Copies release APK to `releaseAPK/ofln_{date}.apk`. |
+| **Install Play Release** | `npm run android:install-release` | Installs `ofln-play-release.apk` onto connected device/emulator. |
+| **Extract Release APK** | `npm run android:extract-release` | Copies release APK to `releaseAPK/ofln_{date}.apk` and `releaseAPK/ofln-v{version}.apk`. |
+| **Verify 16KB Alignment** | `npm run android:verify-16kb` | Verifies 64-bit `.so` 16KB ELF alignment and ensures FOSS APKs omit ML Kit libs. |
 
 **Direct Windows PowerShell Build Commands:**
 ```powershell

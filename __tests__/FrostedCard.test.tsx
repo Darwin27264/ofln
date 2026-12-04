@@ -1,6 +1,6 @@
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
-import { Text, View } from 'react-native';
+import { Animated, Text, View } from 'react-native';
 import { FrostedCard, ExpandableCardDropdown } from '../src/components/FrostedCard';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -129,5 +129,99 @@ describe('ExpandableCardDropdown Component', () => {
     });
 
     expect(tree!.root.findAllByType(Text).length).toBe(0);
+  });
+
+  it('keeps dropdown mounted when collapse is interrupted by re-expanding', () => {
+    let tree: renderer.ReactTestRenderer;
+    act(() => {
+      tree = renderer.create(
+        <ExpandableCardDropdown isExpanded={true}>
+          <Text>Action Buttons</Text>
+        </ExpandableCardDropdown>
+      );
+    });
+
+    act(() => {
+      jest.advanceTimersByTime(250);
+    });
+    expect(tree!.root.findAllByType(Text).length).toBe(1);
+
+    // Start collapsing
+    act(() => {
+      tree!.update(
+        <ExpandableCardDropdown isExpanded={false}>
+          <Text>Action Buttons</Text>
+        </ExpandableCardDropdown>
+      );
+    });
+
+    // Partway through collapse (60ms < 150ms), user taps to re-expand
+    act(() => {
+      jest.advanceTimersByTime(60);
+    });
+    act(() => {
+      tree!.update(
+        <ExpandableCardDropdown isExpanded={true}>
+          <Text>Action Buttons</Text>
+        </ExpandableCardDropdown>
+      );
+    });
+
+    // Advance well past original collapse + new expand duration
+    act(() => {
+      jest.advanceTimersByTime(300);
+    });
+
+    // Stopped collapse passed { finished: false }, so dropdown must stay mounted
+    const texts = tree!.root.findAllByType(Text);
+    expect(texts.length).toBe(1);
+    expect(texts[0].props.children).toBe('Action Buttons');
+  });
+
+  it('starts only a single animation without premature stop when expanding from false to true', () => {
+    const origParallel = Animated.parallel;
+    let starts = 0;
+    let stops = 0;
+    const parallelSpy = jest.spyOn(Animated, 'parallel').mockImplementation((anims: any) => {
+      const real = origParallel(anims);
+      return {
+        start: (cb?: any) => {
+          starts += 1;
+          return real.start(cb);
+        },
+        stop: () => {
+          stops += 1;
+          return real.stop();
+        },
+        reset: () => real.reset(),
+      } as any;
+    });
+
+    try {
+      let tree: renderer.ReactTestRenderer;
+      act(() => {
+        tree = renderer.create(
+          <ExpandableCardDropdown isExpanded={false}>
+            <Text>Action Buttons</Text>
+          </ExpandableCardDropdown>
+        );
+      });
+      expect(starts).toBe(0);
+      expect(stops).toBe(0);
+
+      act(() => {
+        tree!.update(
+          <ExpandableCardDropdown isExpanded={true}>
+            <Text>Action Buttons</Text>
+          </ExpandableCardDropdown>
+        );
+      });
+
+      expect(starts).toBe(1);
+      expect(stops).toBe(0);
+      expect(tree!.root.findAllByType(Text).length).toBe(1);
+    } finally {
+      parallelSpy.mockRestore();
+    }
   });
 });

@@ -2,7 +2,7 @@ import React from 'react';
 import renderer, { act } from 'react-test-renderer';
 import { ModelCard, ModelInfo } from '../src/components/ModelCard';
 import { BottomSheet } from '../src/components/BottomSheet';
-import { Text, TouchableOpacity, TouchableWithoutFeedback, View } from 'react-native';
+import { Animated, InteractionManager, Text, TouchableOpacity, TouchableWithoutFeedback, View } from 'react-native';
 
 jest.mock('react-native-fs', () => ({
   getFSInfo: jest.fn(),
@@ -261,5 +261,52 @@ describe('ModelCard - Recommended Badge & BottomSheet Popup', () => {
       t.props.accessibilityLabel?.includes('RAM fit: Fits. Tap for details.')
     );
     expect(dotButton).toBeDefined();
+  });
+
+  it('cancels pending requestAnimationFrame and skips mount animation when unmounted before rAF fires', () => {
+    let rafCallback: FrameRequestCallback | null = null;
+    const rafSpy = jest.spyOn(global, 'requestAnimationFrame').mockImplementation((cb: FrameRequestCallback) => {
+      rafCallback = cb;
+      return 4242;
+    });
+    const cancelRafSpy = jest.spyOn(global, 'cancelAnimationFrame').mockImplementation(() => {});
+    const interactionSpy = jest.spyOn(InteractionManager, 'runAfterInteractions').mockImplementation((cb: any) => {
+      if (typeof cb === 'function') cb();
+      return { cancel: jest.fn(), then: jest.fn(), done: jest.fn() } as any;
+    });
+    const parallelSpy = jest.spyOn(Animated, 'parallel');
+
+    try {
+      let tree: renderer.ReactTestRenderer;
+      act(() => {
+        tree = renderer.create(
+          <ModelCard
+            {...defaultProps}
+            isInitialAnimationPhase={true}
+            animatedModelIds={{ current: new Set<string>() }}
+          />
+        );
+      });
+
+      expect(rafSpy).toHaveBeenCalledTimes(1);
+      expect(parallelSpy).not.toHaveBeenCalled();
+
+      act(() => {
+        tree!.unmount();
+      });
+
+      expect(cancelRafSpy).toHaveBeenCalledWith(4242);
+
+      // Even if a queued frame callback fires after unmount, it must not start Animated.parallel
+      if (rafCallback) {
+        (rafCallback as FrameRequestCallback)(16);
+      }
+      expect(parallelSpy).not.toHaveBeenCalled();
+    } finally {
+      rafSpy.mockRestore();
+      cancelRafSpy.mockRestore();
+      interactionSpy.mockRestore();
+      parallelSpy.mockRestore();
+    }
   });
 });

@@ -7,6 +7,8 @@ import {
   View,
   Text,
   Animated,
+  BackHandler,
+  Platform,
   TouchableWithoutFeedback,
   Dimensions,
   StyleSheet,
@@ -58,6 +60,8 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   const opacity = useRef(new Animated.Value(0)).current;
   const scale = useRef(new Animated.Value(OVERLAY_MOTION.FROM_SCALE)).current;
   const mounted = useFadeScalePresence(visible, opacity, scale, onCloseComplete);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const [screenHeight, setScreenHeight] = useState(
     () => Dimensions.get('window').height,
   );
@@ -68,6 +72,17 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     });
     return () => sub?.remove();
   }, []);
+
+  useEffect(() => {
+    if (!visible || Platform.OS !== 'android') {
+      return;
+    }
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      onCloseRef.current();
+      return true;
+    });
+    return () => sub.remove();
+  }, [visible]);
 
   const panelHeight = useMemo(
     () => Math.round(screenHeight * height),

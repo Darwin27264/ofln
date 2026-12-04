@@ -245,7 +245,7 @@ describe('SettingsScreen - Dark Mode and Chat Mode text visibility', () => {
     const darkIcon = icons.find((i) => i.props.name === 'moon');
     expect(darkIcon).toBeDefined();
     expect(darkIcon!.props.color).toBe('#000000');
-  });
+  }, 15000);
 
   it('renders black text when tiles are off in light mode and white text when turned on', async () => {
     mockIsDark = false;

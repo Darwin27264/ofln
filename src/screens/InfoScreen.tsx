@@ -23,6 +23,8 @@ import { useFloatingBackBottom, useScrollPadForFloatingBack } from "../utils/lay
 import {
   GITHUB_REPO_URL,
   checkForAppUpdate,
+  isFossBuild,
+  isInAppUpdateSupported,
   type AppUpdateInfo,
 } from "../services/appUpdateService";
 
@@ -316,6 +318,16 @@ export default function InfoScreen({ onBack, onReviewOnboarding, onUpdateFound }
   const [checkingUpdate, setCheckingUpdate] = useState(false);
 
   const handleCheckUpdate = useCallback(async () => {
+    if (!isInAppUpdateSupported()) {
+      showAlert(
+        isFossBuild() ? "FOSS build" : `ofln v${appVersion}`,
+        isFossBuild()
+          ? "Updates for FOSS builds are managed through F-Droid."
+          : "In-app APK updates are only available on direct Android builds.",
+        [{ text: "OK" }],
+      );
+      return;
+    }
     if (checkingUpdate) return;
     setCheckingUpdate(true);
     try {
@@ -398,8 +410,18 @@ export default function InfoScreen({ onBack, onReviewOnboarding, onUpdateFound }
             activeOpacity={0.75}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             accessibilityRole="button"
-            accessibilityLabel={`Version ${appVersion}. Check for updates`}
-            accessibilityHint="Checks GitHub releases for a newer version of ofln"
+            accessibilityLabel={
+              isInAppUpdateSupported()
+                ? `Version ${appVersion}. Check for updates`
+                : `Version ${appVersion}`
+            }
+            accessibilityHint={
+              isInAppUpdateSupported()
+                ? "Checks GitHub releases for a newer version of ofln"
+                : isFossBuild()
+                  ? "Shows F-Droid update information for FOSS builds"
+                  : "Shows app version information"
+            }
             style={{
               marginLeft: 16,
               flexDirection: "row",
@@ -640,7 +662,7 @@ export default function InfoScreen({ onBack, onReviewOnboarding, onUpdateFound }
                 width: 44,
                 height: 44,
                 borderRadius: 22,
-                backgroundColor: theme.colors.cardBackground,
+                backgroundColor: theme.colors.card,
                 borderWidth: 1,
                 borderColor: theme.colors.border,
                 alignItems: "center",

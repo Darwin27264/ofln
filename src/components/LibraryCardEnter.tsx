@@ -64,8 +64,14 @@ export const LibraryCardEnter = React.memo(function LibraryCardEnter({
     opacity.setValue(0);
     translateY.setValue(20);
 
+    let cancelled = false;
+    let rafId: number | null = null;
+
     const interaction = InteractionManager.runAfterInteractions(() => {
-      requestAnimationFrame(() => {
+      if (cancelled) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        if (cancelled) return;
         const delay = getStaggeredDelay(index);
         const animation = Animated.parallel([
           Animated.timing(opacity, {
@@ -80,18 +86,25 @@ export const LibraryCardEnter = React.memo(function LibraryCardEnter({
           }),
         ]);
         animationRef.current = animation;
-        animation.start((finished) => {
+        animation.start(({ finished }) => {
+          if (animationRef.current === animation) {
+            animationRef.current = null;
+          }
           if (finished) {
             opacity.setValue(1);
             translateY.setValue(0);
           }
-          animationRef.current = null;
         });
       });
     });
 
     return () => {
+      cancelled = true;
       interaction.cancel();
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
       if (animationRef.current) {
         animationRef.current.stop();
         animationRef.current = null;

@@ -58,13 +58,33 @@ jobs:
         working-directory: android
         run: chmod +x gradlew
 
-      - name: Assemble Release APK
+      - name: Assemble Play Release APK (with on-device ML Kit OCR)
         working-directory: android
-        run: ./gradlew assembleRelease --no-daemon
+        run: ./gradlew assemblePlayRelease --no-daemon
 
-      - name: Generate SHA-256 Checksums
-        working-directory: android/app/build/outputs/apk/release
+      - name: Assemble Pure FOSS Release APK (F-Droid compliant, no ML Kit blobs)
+        working-directory: android
+        run: ./gradlew assembleFossRelease --no-daemon
+
+      - name: Verify 16KB ELF Alignment & FOSS Purity
+        run: npm run android:verify-16kb
+
+      - name: Collect Release APKs & Generate SHA-256 Checksums
+        shell: bash
         run: |
+          mkdir -p release-artifacts
+          cp android/app/build/outputs/apk/foss/release/*.apk release-artifacts/
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG_NAME="${GITHUB_REF#refs/tags/}"
+            if [ -f "android/app/build/outputs/apk/play/release/ofln-play-release.apk" ]; then
+              cp "android/app/build/outputs/apk/play/release/ofln-play-release.apk" "release-artifacts/ofln-${TAG_NAME}.apk"
+            else
+              cp android/app/build/outputs/apk/play/release/*.apk release-artifacts/
+            fi
+          else
+            cp android/app/build/outputs/apk/play/release/*.apk release-artifacts/
+          fi
+          cd release-artifacts
           sha256sum *.apk > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
@@ -73,8 +93,8 @@ jobs:
         with:
           name: ofln-release-apk
           path: |
-            android/app/build/outputs/apk/release/*.apk
-            android/app/build/outputs/apk/release/SHA256SUMS.txt
+            release-artifacts/*.apk
+            release-artifacts/SHA256SUMS.txt
           retention-days: 14
 
       - name: Create GitHub Release
@@ -82,6 +102,6 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         with:
           files: |
-            android/app/build/outputs/apk/release/*.apk
-            android/app/build/outputs/apk/release/SHA256SUMS.txt
+            release-artifacts/*.apk
+            release-artifacts/SHA256SUMS.txt
           generate_release_notes: true

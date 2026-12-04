@@ -166,7 +166,7 @@ type MessageAttachment = {
   mimeType?: string;
 };
 
-type Message = {
+export type Message = {
   role: "user" | "assistant" | "system";
   content: string;
   thought?: string;
@@ -178,6 +178,7 @@ type Message = {
   personaTagline?: string;
   personaAvatar?: string;
   personaAvatarUri?: string;
+  createdAt?: Date;
 };
 
 
@@ -435,6 +436,7 @@ const ConversationScreen = React.memo(function ConversationScreen({
   // Multiselect header animation
   const multiselectHeaderHeight = useRef(new Animated.Value(0)).current;
   const multiselectHeaderOpacity = useRef(new Animated.Value(0)).current;
+  const multiselectAnimRef = useRef<Animated.CompositeAnimation | null>(null);
   
   // Menu animation
   const menuOpacity = useRef(new Animated.Value(0)).current;
@@ -707,8 +709,12 @@ const ConversationScreen = React.memo(function ConversationScreen({
 
   useEffect(() => {
     if (!isPanelOpen && isMultiselectMode) {
+      multiselectAnimRef.current?.stop();
+      multiselectAnimRef.current = null;
       multiselectHeaderHeight.setValue(0);
       multiselectHeaderOpacity.setValue(0);
+      setIsMultiselectMode(false);
+      setSelectedChatIds(new Set());
     }
   }, [isPanelOpen, isMultiselectMode, multiselectHeaderHeight, multiselectHeaderOpacity]);
 
@@ -1089,11 +1095,21 @@ const ConversationScreen = React.memo(function ConversationScreen({
     return () => clearTimeout(timer);
   }, [isGenerating, isPanelOpen, isTemporaryMode, hasStartedChat, conversation.length]);
 
+  const resetMultiselectImmediate = useCallback(() => {
+    multiselectAnimRef.current?.stop();
+    multiselectAnimRef.current = null;
+    multiselectHeaderHeight.setValue(0);
+    multiselectHeaderOpacity.setValue(0);
+    setIsMultiselectMode(false);
+    setSelectedChatIds(new Set());
+  }, [multiselectHeaderHeight, multiselectHeaderOpacity]);
+
   /**
    * Exit multiselect mode
    */
   const exitMultiselectMode = useCallback(() => {
-    Animated.parallel([
+    multiselectAnimRef.current?.stop();
+    const anim = Animated.parallel([
       Animated.timing(multiselectHeaderHeight, {
         toValue: 0,
         duration: ANIMATION_DURATIONS.STANDARD,
@@ -1106,16 +1122,23 @@ const ConversationScreen = React.memo(function ConversationScreen({
         easing: EASING.STANDARD,
         useNativeDriver: true,
       }),
-    ]).start(() => {
+    ]);
+    multiselectAnimRef.current = anim;
+    anim.start(({ finished }) => {
+      if (multiselectAnimRef.current === anim) {
+        multiselectAnimRef.current = null;
+      }
+      if (!finished) return;
       setIsMultiselectMode(false);
       setSelectedChatIds(new Set());
     });
   }, [multiselectHeaderHeight, multiselectHeaderOpacity]);
-  
+
   // Animate multiselect header when entering multiselect mode
   useEffect(() => {
     if (isMultiselectMode) {
-      Animated.parallel([
+      multiselectAnimRef.current?.stop();
+      const anim = Animated.parallel([
         Animated.spring(multiselectHeaderHeight, {
           toValue: 1,
           useNativeDriver: false,
@@ -1128,7 +1151,19 @@ const ConversationScreen = React.memo(function ConversationScreen({
           easing: EASING.STANDARD,
           useNativeDriver: true,
         }),
-      ]).start();
+      ]);
+      multiselectAnimRef.current = anim;
+      anim.start(({ finished }) => {
+        if (finished && multiselectAnimRef.current === anim) {
+          multiselectAnimRef.current = null;
+        }
+      });
+      return () => {
+        if (multiselectAnimRef.current === anim) {
+          anim.stop();
+          multiselectAnimRef.current = null;
+        }
+      };
     }
   }, [isMultiselectMode, multiselectHeaderHeight, multiselectHeaderOpacity]);
 
@@ -1192,9 +1227,9 @@ const ConversationScreen = React.memo(function ConversationScreen({
           panelAnimationRef.current = null;
           isPanelAnimatingRef.current = false;
           setIsPanelAnimating(false);
+          if (isMultiselectMode) resetMultiselectImmediate();
           setIsPanelOpen(false);
           setHistorySearchQuery('');
-          if (isMultiselectMode) exitMultiselectMode();
           const pending = panelCloseCallbacksRef.current;
           panelCloseCallbacksRef.current = [];
           pending.forEach((cb) => {
@@ -1211,7 +1246,7 @@ const ConversationScreen = React.memo(function ConversationScreen({
     panelAnim,
     panelWidth,
     isMultiselectMode,
-    exitMultiselectMode,
+    resetMultiselectImmediate,
     flushPendingHistory,
   ]);
 
@@ -1734,7 +1769,25 @@ const ConversationScreen = React.memo(function ConversationScreen({
    * Provides visual feedback when message is sent
    */
   const scaleAnim = useRef(new Animated.Value(1)).current;
-  
+
+  const handleSummarizeContext = useCallback(async () => {
+    if (isSummarizingContext || isGenerating) return;
+    try {
+      setIsSummarizingContext(true);
+      const success = await aiChat.summarizeContext();
+      if (success) {
+        setContextBannerDismissed(true);
+      }
+    } catch (err: any) {
+      Alert.alert(
+        "Summarize Context",
+        err?.message || "Could not summarize earlier messages. Ensure model is loaded.",
+      );
+    } finally {
+      setIsSummarizingContext(false);
+    }
+  }, [isSummarizingContext, isGenerating, aiChat]);
+
   const runThinkingDemo = useCallback(() => {
     setUserInput('');
     setPendingAttachment(null);
@@ -3081,24 +3134,6 @@ const ConversationScreen = React.memo(function ConversationScreen({
     dismissed: contextBannerDismissed,
     hasUserMessages: hasStartedChat,
   });
-
-  const handleSummarizeContext = useCallback(async () => {
-    if (isSummarizingContext || isGenerating) return;
-    try {
-      setIsSummarizingContext(true);
-      const success = await aiChat.summarizeContext();
-      if (success) {
-        setContextBannerDismissed(true);
-      }
-    } catch (err: any) {
-      Alert.alert(
-        "Summarize Context",
-        err?.message || "Could not summarize earlier messages. Ensure model is loaded.",
-      );
-    } finally {
-      setIsSummarizingContext(false);
-    }
-  }, [isSummarizingContext, isGenerating, aiChat]);
 
   const handleLayout = useCallback((event: LayoutChangeEvent) => {
     const { height } = event.nativeEvent.layout;

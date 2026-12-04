@@ -1,5 +1,5 @@
 // appUpdateService.ts — In-app auto-update checker and APK installer
-import { Platform } from "react-native";
+import { NativeModules, Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import axios from "axios";
 import ReactNativeBlobUtil from "react-native-blob-util";
@@ -87,6 +87,14 @@ export function getCurrentAppVersion(): string {
   return packageJson.version || "1.2";
 }
 
+export function isFossBuild(): boolean {
+  return Boolean(NativeModules.BuildFlavor?.IS_FOSS_BUILD);
+}
+
+export function isInAppUpdateSupported(): boolean {
+  return Platform.OS === "android" && !isFossBuild();
+}
+
 /**
  * Checks GitHub Releases API for newer version and downloadable APK asset.
  */
@@ -118,7 +126,8 @@ export async function checkForAppUpdate(currentVersionOverride?: string): Promis
         timeout: 10000,
       });
       if (Array.isArray(allResp.data) && allResp.data.length > 0) {
-        releaseData = allResp.data[0];
+        releaseData =
+          allResp.data.find((r: any) => !r?.draft && !r?.prerelease) ?? null;
       }
     }
 
@@ -134,12 +143,18 @@ export async function checkForAppUpdate(currentVersionOverride?: string): Promis
     const cleanLatest = tagName.replace(/^[vV]/, "").trim();
     const isNewer = isNewerVersion(cleanLatest, currentVersion);
 
-    // Look for apk in release assets
+    // Look for non-FOSS APK in release assets (prefer ofln-v*.apk, then play, then any non-FOSS APK)
     let apkAsset: AppUpdateAsset | undefined;
     if (Array.isArray(releaseData.assets)) {
-      const found = releaseData.assets.find(
-        (a: any) => typeof a.name === "string" && a.name.toLowerCase().endsWith(".apk")
-      );
+      const apkCandidates = releaseData.assets.filter((a: any) => {
+        if (typeof a?.name !== "string") return false;
+        const lower = a.name.toLowerCase();
+        return lower.endsWith(".apk") && !lower.includes("foss");
+      });
+      const found =
+        apkCandidates.find((a: any) => /^ofln-v.*\.apk$/i.test(a.name)) ||
+        apkCandidates.find((a: any) => a.name.toLowerCase().includes("play")) ||
+        apkCandidates[0];
       if (found) {
         apkAsset = {
           name: found.name,
@@ -207,6 +222,9 @@ export async function downloadUpdateApk(
   if (Platform.OS !== "android") {
     throw new Error("Direct APK updates are only supported on Android.");
   }
+  if (isFossBuild()) {
+    throw new Error("In-app APK updates are disabled on FOSS builds.");
+  }
 
   const targetPath = getUpdateApkPath();
 
@@ -228,12 +246,15 @@ export async function downloadUpdateApk(
 
   activeDownloadTask = task;
 
-  task.progress((received: number, total: number) => {
-    const percent = total > 0 ? Math.min(100, Math.round((received / total) * 100)) : 0;
+  task.progress((received: string | number, total: string | number) => {
+    const receivedBytes = Number(received) || 0;
+    const totalBytes = Number(total) || 0;
+    const percent =
+      totalBytes > 0 ? Math.min(100, Math.round((receivedBytes / totalBytes) * 100)) : 0;
     onProgress?.({
       percent,
-      receivedBytes: received,
-      totalBytes: total,
+      receivedBytes,
+      totalBytes,
     });
   });
 
@@ -253,6 +274,9 @@ export async function downloadUpdateApk(
 export async function promptInstallApk(filePath?: string): Promise<void> {
   if (Platform.OS !== "android") {
     throw new Error("Direct APK updates are only supported on Android.");
+  }
+  if (isFossBuild()) {
+    throw new Error("In-app APK updates are disabled on FOSS builds.");
   }
   const apkPath = filePath || getUpdateApkPath();
   const exists = await ReactNativeBlobUtil.fs.exists(apkPath);

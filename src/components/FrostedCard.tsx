@@ -4,7 +4,7 @@
  * Shared across Personas, Perspectives, Tasks, and Model cards.
  */
 
-import React, { useRef, useEffect, useState } from "react";
+import React, { useRef, useEffect, useLayoutEffect, useState } from "react";
 import {
   View,
   Animated,
@@ -99,6 +99,16 @@ export const ExpandableCardDropdown: React.FC<ExpandableCardDropdownProps> = ({
   const dropdownOpacity = useRef(new Animated.Value(isExpanded ? 1 : 0)).current;
   const animationRef = useRef<Animated.CompositeAnimation | null>(null);
   const [shouldRender, setShouldRender] = useState(isExpanded);
+  const shouldRenderRef = useRef(shouldRender);
+  shouldRenderRef.current = shouldRender;
+
+  useLayoutEffect(() => {
+    if (isExpanded && !shouldRender) {
+      dropdownTranslateY.setValue(-16);
+      dropdownOpacity.setValue(0);
+      setShouldRender(true);
+    }
+  }, [isExpanded, shouldRender, dropdownTranslateY, dropdownOpacity]);
 
   useEffect(() => {
     if (animationRef.current) {
@@ -107,10 +117,6 @@ export const ExpandableCardDropdown: React.FC<ExpandableCardDropdownProps> = ({
     }
 
     if (isExpanded) {
-      setShouldRender(true);
-      dropdownTranslateY.setValue(-16);
-      dropdownOpacity.setValue(0);
-
       const anim = Animated.parallel([
         Animated.timing(dropdownTranslateY, {
           toValue: 0,
@@ -126,14 +132,16 @@ export const ExpandableCardDropdown: React.FC<ExpandableCardDropdownProps> = ({
         }),
       ]);
       animationRef.current = anim;
-      anim.start((finished) => {
+      anim.start(({ finished }) => {
+        if (animationRef.current === anim) {
+          animationRef.current = null;
+        }
         if (finished) {
           dropdownTranslateY.setValue(0);
           dropdownOpacity.setValue(1);
         }
-        animationRef.current = null;
       });
-    } else {
+    } else if (shouldRenderRef.current) {
       const anim = Animated.parallel([
         Animated.timing(dropdownTranslateY, {
           toValue: -16,
@@ -149,15 +157,24 @@ export const ExpandableCardDropdown: React.FC<ExpandableCardDropdownProps> = ({
         }),
       ]);
       animationRef.current = anim;
-      anim.start((finished) => {
+      anim.start(({ finished }) => {
+        if (animationRef.current === anim) {
+          animationRef.current = null;
+        }
         if (finished) {
           dropdownTranslateY.setValue(-16);
           dropdownOpacity.setValue(0);
           setShouldRender(false);
         }
-        animationRef.current = null;
       });
     }
+
+    return () => {
+      if (animationRef.current) {
+        animationRef.current.stop();
+        animationRef.current = null;
+      }
+    };
   }, [isExpanded, dropdownTranslateY, dropdownOpacity]);
 
   if (!shouldRender) {

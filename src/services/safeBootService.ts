@@ -177,11 +177,19 @@ export function beginNormalBootWatch(
 
   const arm = () => {
     clearTimer();
-    if (cancelled) return;
-    if (AppState.currentState !== 'active') return;
+    if (cancelled) {
+      return;
+    }
+    if (AppState.currentState !== 'active') {
+      return;
+    }
     timer = setTimeout(() => {
-      if (cancelled) return;
-      if (AppState.currentState !== 'active') return;
+      if (cancelled) {
+        return;
+      }
+      if (AppState.currentState !== 'active') {
+        return;
+      }
       clearBootInProgress()
         .then(() => {
           if (sharedBootWatch) {

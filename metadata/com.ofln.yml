@@ -10,8 +10,8 @@ Changelog: https://github.com/Darwin27264/ofln/releases
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
-CurrentVersion: '1.2'
-CurrentCode: 3
+CurrentVersion: '1.2.1'
+CurrentCode: 4
 
 AutoName: ofln
 Summary: Private AI that runs fully offline on your phone
@@ -44,6 +44,16 @@ Builds:
   - versionName: '1.2'
     versionCode: 3
     commit: v1.2
+    subdir: android
+    gradle:
+      - assembleFossRelease
+    ndk: r27c
+    prebuild:
+      - npm ci && touch android/.foss
+
+  - versionName: '1.2.1'
+    versionCode: 4
+    commit: v1.2.1
     subdir: android
     gradle:
       - assembleFossRelease

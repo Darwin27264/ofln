@@ -15,7 +15,7 @@ import Icon from "react-native-vector-icons/MaterialIcons";
 import { useTheme } from "../context/ThemeContext";
 import { Persona } from "../services/personaService";
 import { PersonaAvatar } from "./PersonaAvatar";
-import { ANIMATION_CONFIG, EASING, getStaggeredDelay } from "../utils/animationConfig";
+import { ANIMATION_CONFIG, getStaggeredDelay } from "../utils/animationConfig";
 import { FrostedCard, ExpandableCardDropdown } from "./FrostedCard";
 
 interface PersonaCardProps {
@@ -90,8 +90,14 @@ export const PersonaCard: React.FC<PersonaCardProps> = React.memo(({
       cardOpacity.setValue(0);
       cardTranslateY.setValue(20);
       
+      let cancelled = false;
+      let rafId: number | null = null;
+
       const interaction = InteractionManager.runAfterInteractions(() => {
-        requestAnimationFrame(() => {
+        if (cancelled) return;
+        rafId = requestAnimationFrame(() => {
+          rafId = null;
+          if (cancelled) return;
           const delay = getStaggeredDelay(index);
           const animation = Animated.parallel([
             Animated.timing(cardOpacity, {
@@ -106,18 +112,25 @@ export const PersonaCard: React.FC<PersonaCardProps> = React.memo(({
             }),
           ]);
           cardAnimationRef.current = animation;
-          animation.start((finished) => {
+          animation.start(({ finished }) => {
+            if (cardAnimationRef.current === animation) {
+              cardAnimationRef.current = null;
+            }
             if (finished) {
               cardOpacity.setValue(1);
               cardTranslateY.setValue(0);
             }
-            cardAnimationRef.current = null;
           });
         });
       });
       
       return () => {
+        cancelled = true;
         interaction.cancel();
+        if (rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
         if (cardAnimationRef.current) {
           cardAnimationRef.current.stop();
           cardAnimationRef.current = null;

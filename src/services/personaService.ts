@@ -353,12 +353,9 @@ function buildSamplePersonas(): Persona[] {
   ];
 }
 
-/**
- * Ensure built-in sample personas exist in storage.
- * Safe to call from any screen — does not require visiting Personas library.
- * Idempotent: only adds missing samples / fills incomplete stock seeds.
- */
-export const ensureSamplePersonas = async (): Promise<void> => {
+let ensureSamplePersonasInFlight: Promise<void> | null = null;
+
+async function ensureSamplePersonasImpl(): Promise<void> {
   try {
     let existingPersonas = await getPersonas();
 
@@ -423,6 +420,22 @@ export const ensureSamplePersonas = async (): Promise<void> => {
   } catch (error) {
     console.error("Error seeding sample personas:", error);
   }
+}
+
+/**
+ * Ensure built-in sample personas exist in storage.
+ * Safe to call from any screen — does not require visiting Personas library.
+ * Idempotent: only adds missing samples / fills incomplete stock seeds.
+ * Serialized via an in-flight singleton promise so concurrent cold-start calls never double-seed.
+ */
+export const ensureSamplePersonas = async (): Promise<void> => {
+  if (ensureSamplePersonasInFlight) {
+    return ensureSamplePersonasInFlight;
+  }
+  ensureSamplePersonasInFlight = ensureSamplePersonasImpl().finally(() => {
+    ensureSamplePersonasInFlight = null;
+  });
+  return ensureSamplePersonasInFlight;
 };
 
 /**

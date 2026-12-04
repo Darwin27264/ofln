@@ -12,7 +12,7 @@ This guide details the distribution readiness of **ofln**, including open-source
 
 - **License:** GNU General Public License v3.0 (GPL-3.0) — verified.
 - **Trackers & Analytics:** None. Exodus Privacy check will report 0 trackers.
-- **Pre-built APK:** Available under GitHub Releases (`v1.1` tag: `ofln-release.apk`).
+- **Pre-built APK:** Available under GitHub Releases (`v1.2.1` tag: `ofln-v1.2.1.apk`).
 - **Signing:** Release APK is signed.
 - **Fastlane Metadata:** Standard structure created in `fastlane/metadata/android/en-US/`:
   - `title.txt`
@@ -20,10 +20,10 @@ This guide details the distribution readiness of **ofln**, including open-source
   - `full_description.txt`
   - `images/phoneScreenshots/`
   - `images/icon.png`
-  - `changelogs/2.txt`
+  - `changelogs/4.txt` (plus `2.txt`)
 
 ### Submission Steps for Maintainer:
-1. Ensure the `v1.1` GitHub release has the APK attached (`ofln-release.apk`).
+1. Ensure the `v1.2.1` GitHub release has the APK attached (`ofln-v1.2.1.apk`).
 2. Open a new inclusion request at [IzzyOnDroid GitLab Issues](https://gitlab.com/IzzyOnDroid/repo/-/issues).
 3. Provide the repository link: `https://github.com/Darwin27264/ofln` and license `GPL-3.0`.
 4. IzzyOnDroid's automated crawler will index the release and fetch updates automatically.
@@ -40,8 +40,8 @@ The previous blocker regarding `@react-native-ml-kit/text-recognition` binary bl
 
 ### Pure FOSS Build Flavor Architecture
 1. **Product Flavors (`android/app/build.gradle`):**
-   - `foss`: Pure FOSS build with zero Google Play Services / ML Kit binary blobs. Builds `assembleFossRelease`.
-   - `play`: Standard distribution build including Google ML Kit on-device OCR. Builds `assemblePlayRelease`.
+   - `foss`: Pure FOSS build with zero Google Play Services / ML Kit binary blobs. Also strips `REQUEST_INSTALL_PACKAGES` via `android/app/src/foss/AndroidManifest.xml` (`tools:node="remove"`) and sets `BuildConfig.IS_FOSS_BUILD = true` to disable in-app GitHub self-update checks so updates are managed exclusively by F-Droid. Builds `assembleFossRelease`.
+   - `play`: Standard distribution build including Google ML Kit on-device OCR (with `BuildConfig.IS_FOSS_BUILD = false` and `REQUEST_INSTALL_PACKAGES` for the direct GitHub APK `ofln-v1.2.1.apk` in-app updater; strip `REQUEST_INSTALL_PACKAGES` before submitting a bundle to Google Play Store). Builds `assemblePlayRelease`.
 2. **Autolinking Bypass (`react-native.config.js` & `android/settings.gradle`):**
    - When building FOSS (`assembleFossRelease`, `npm run android:build-foss`, or `OFLN_BUILD_FOSS=1`), `@react-native-ml-kit/text-recognition` is omitted from Android autolinking (`platforms: { android: null }`).
    - Gradle avoids downloading or packaging any Google binary dependencies.
@@ -64,8 +64,8 @@ Changelog: https://github.com/Darwin27264/ofln/releases
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
-CurrentVersion: '1.2'
-CurrentCode: 3
+CurrentVersion: '1.2.1'
+CurrentCode: 4
 
 AutoName: ofln
 Summary: Private AI that runs fully offline on your phone
@@ -90,6 +90,16 @@ Builds:
   - versionName: '1.2'
     versionCode: 3
     commit: v1.2
+    subdir: android
+    gradle:
+      - assembleFossRelease
+    ndk: r27c
+    prebuild:
+      - npm ci && touch android/.foss
+
+  - versionName: '1.2.1'
+    versionCode: 4
+    commit: v1.2.1
     subdir: android
     gradle:
       - assembleFossRelease
@@ -126,9 +136,10 @@ To distribute on the Google Play Store:
 1. **Build Android App Bundle (`.aab`):**
    ```bash
    cd android
-   ./gradlew bundleRelease
+   ./gradlew bundlePlayRelease
    ```
-   Artifact output: `android/app/build/outputs/bundle/release/app-release.aab`.
+   Artifact output: `android/app/build/outputs/bundle/playRelease/app-play-release.aab`.
+   *(Note: Google Play restricts `REQUEST_INSTALL_PACKAGES` to approved app-store installers; remove `REQUEST_INSTALL_PACKAGES` from the Play Store bundle manifest before Play Console submission.)*
 2. **Release Signing:**
    Ensure `MYAPP_UPLOAD_STORE_FILE` is configured in `android/gradle.properties` (or CI GitHub Secrets).
 3. **Store Listing (Google Play Console):**
